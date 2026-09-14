@@ -7,50 +7,34 @@ weight: 21
 Fill in the three fields below. The policy regenerates as you type. Nothing is sent anywhere — substitution runs entirely in your browser.
 
 <style>
-.iam-builder { display: grid; gap: 1rem; margin: 1.25rem 0 1.5rem; }
-.iam-builder .field { display: grid; gap: 0.35rem; }
-.iam-builder label { font-size: 0.85rem; font-weight: 600; }
-.iam-builder .hint { font-size: 0.75rem; opacity: 0.7; }
+/* Design tokens only - the page has to read on both themes, so nothing here
+   states a literal colour. The output block deliberately keeps the theme's
+   bare `pre` styling (a code block stays dark in the light theme, like every
+   other code block on the site) and only adds a scroll cap. */
+.iam-builder { display: grid; gap: var(--s-4); margin: var(--s-5) 0 var(--s-6); }
+.iam-builder .field { display: grid; gap: var(--s-1); }
+.iam-builder label { font-size: var(--fs-small); font-weight: 600; color: var(--fg-0); }
+.iam-builder .hint { font-size: var(--fs-micro); color: var(--fg-2); }
 .iam-builder input {
-  font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  padding: 0.55rem 0.75rem;
-  border: 1px solid rgba(255,255,255,0.12);
-  background: rgba(255,255,255,0.03);
-  color: inherit;
-  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono-lg);
+  line-height: 1.4;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--fg-0);
+  border-radius: var(--r-sm);
   outline: none;
-  transition: border-color 120ms;
+  transition: border-color var(--dur-fast) var(--ease-standard);
 }
-.iam-builder input:focus { border-color: rgba(245,166,35,0.55); }
-.iam-builder input.invalid { border-color: rgba(255,99,99,0.6); }
-.iam-builder .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.iam-builder input::placeholder { color: var(--fg-3); }
+.iam-builder input:focus { border-color: var(--line-3); box-shadow: var(--glow-brand); }
+.iam-builder input.invalid { border-color: var(--crit); box-shadow: none; }
+.iam-builder .row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
 @media (max-width: 700px) { .iam-builder .row { grid-template-columns: 1fr; } }
-.iam-builder .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-.iam-builder button {
-  font: 13px/1 inherit;
-  padding: 0.55rem 0.9rem;
-  border: 1px solid rgba(255,255,255,0.18);
-  background: rgba(255,255,255,0.04);
-  color: inherit;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.iam-builder button.primary {
-  border-color: rgba(245,166,35,0.6);
-  background: rgba(245,166,35,0.12);
-}
-.iam-builder button:hover { background: rgba(255,255,255,0.08); }
-.iam-builder button.primary:hover { background: rgba(245,166,35,0.22); }
-.iam-builder .status { font-size: 0.8rem; opacity: 0.7; min-height: 1.2em; }
-.iam-builder pre.output {
-  max-height: 28rem;
-  overflow: auto;
-  margin: 0;
-  padding: 1rem;
-  border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 8px;
-  font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
+.iam-builder .actions { display: flex; gap: var(--s-2); flex-wrap: wrap; align-items: center; }
+.iam-builder .status { font-size: var(--fs-small); color: var(--fg-2); min-height: 1.2em; }
+.iam-builder pre.output { max-height: 28rem; overflow: auto; }
 </style>
 
 <div class="iam-builder">
@@ -72,9 +56,9 @@ Fill in the three fields below. The policy regenerates as you type. Nothing is s
     <span class="hint">The role the orchestrator passes to spawned EC2 instances. Just the name, not the ARN. Leave blank if your pools won't attach an instance profile -- the <code>PassRunnerInstanceProfile</code> statement is omitted from the generated policy.</span>
   </div>
   <div class="actions">
-    <button id="iam-copy" class="primary" type="button">Copy JSON</button>
-    <button id="iam-download" type="button">Download iam-role.json</button>
-    <button id="iam-reset" type="button">Reset</button>
+    <button id="iam-copy" class="cs-btn cs-btn-primary cs-btn-sm" type="button">Copy JSON</button>
+    <button id="iam-download" class="cs-btn cs-btn-ghost cs-btn-sm" type="button">Download iam-role.json</button>
+    <button id="iam-reset" class="cs-btn cs-btn-ghost cs-btn-sm" type="button">Reset</button>
     <span id="iam-status" class="status"></span>
   </div>
   <pre class="output"><code id="iam-output">// fill the fields above to generate the policy</code></pre>

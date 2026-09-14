@@ -2,6 +2,8 @@
 title: "Description"
 description: "What Pacer is and how the request flows from a workflow_job webhook to a terminated EC2 instance."
 weight: 10
+icon: "book-open"
+sidebar_index: true
 ---
 
 ## What it is

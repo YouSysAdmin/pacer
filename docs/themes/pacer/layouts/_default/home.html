@@ -1,0 +1,21 @@
+{{- /* Two home pages, one switch. The embedded build (config/_default) has
+    NO LANDING: the home page is the documentation index, a page like any
+    other with the sidebar and TOC, because these docs ship inside the
+    product and a marketing splash in front of them is a page nobody
+    signed in to read. The pages environment sets params.landing and gets
+    the hero, features and section grid instead. */ -}}
+{{ define "main" }}
+  {{ if site.Params.landing }}
+    {{ partial "landing.html" . }}
+  {{ else }}
+  <article class="cs-article">
+    <header class="cs-article-head">
+      <h1>{{ .Title }}</h1>
+      {{ with .Description }}<p class="cs-lead">{{ . }}</p>{{ end }}
+    </header>
+    <div class="cs-prose">
+      {{ .Content }}
+    </div>
+  </article>
+  {{ end }}
+{{ end }}

@@ -1,42 +1,84 @@
-baseURL                = "https://pacer.yousysadmin.com/"
-defaultContentLanguage = "en"
-title                  = "Pacer · Docs"
+# Pacer documentation site. Built by .github/workflows/docs.yaml, which passes
+# --baseURL from the Pages deployment, so the value below is only what a local
+# `hugo` run assumes. Every asset and link the theme emits goes through
+# relURL/RelPermalink (the render-link hook re-roots root-relative prose links
+# too), so the site works both at a host root and under a /pacer/ project path.
+baseURL = "https://yousysadmin.github.io/pacer/"
+
+title        = "Pacer"
 themesDir    = "themes"
-theme        = "runner-docs"
-enableRobotsTXT = true
+theme        = "pacer"
+
+defaultContentLanguage = "en"
+enableRobotsTXT        = true
+
+# Tags were never used, and an RSS feed of a manual is a file nobody fetches.
+disableKinds = ["RSS", "taxonomy", "term"]
 
 [params]
-  description = "Self-hosted GitHub Actions runner orchestrator for AWS."
+  author      = "YouSysAdmin"
   brand       = "Pacer"
-  brand_sub   = "docs"
-  tagline     = "Spot EC2 runners for GitHub Actions."
+  description = "Self-hosted GitHub Actions runner orchestrator for AWS."
 
-  # Footer columns derived from these toggles.
-  show_footer_project = false
-  repoURL     = ""
+  # The home page is the landing (hero + features + section cards) rather than
+  # a documentation index. home.html branches on this and nothing else does.
+  landing = true
 
-  # Optional: top-right primary CTA. Empty disables.
-  cta_label   = ""
-  cta_url     = ""
+  # Two sections, so the sidebar starts expanded.
+  sidebarCollapsible = true
+  sidebarCollapsed   = false
 
-  # Optional: source links / edit-on-github (set repoURL + edit_base to enable).
-  edit_base   = ""
+  # Repository links: the project column in the footer, an edit-on-github link
+  # under the TOC, and the GitHub button in the top bar. edit_base is joined
+  # with .File.Path, which is relative to contentDir, so it stops at content/.
+  show_footer_project = true
+  repoURL   = "https://github.com/YouSysAdmin/pacer"
+  edit_base = "https://github.com/YouSysAdmin/pacer/edit/master/docs/content/"
+  cta_url   = "https://github.com/YouSysAdmin/pacer"
+  cta_label = "GitHub"
+  cta_icon  = "github"
 
-  # Trust badges below the home hero.
-  trust_badges = ["# single-binary", "# no lambda · no sqs", "# spot-friendly"]
+  # Landing hero.
+  tagline      = "Ephemeral EC2 runners"
+  tagline_sub  = "for GitHub Actions"
+  lead         = "A single Go binary that turns workflow_job webhooks into short-lived EC2 instances - on-demand or spot, per pool - and reaps them when the job ends. The queue, the scheduler, the state and the operator console all live in the binary."
+  trust_badges = ["# single binary", "# sqlite", "# ec2 + iam + pricing", "# spot-friendly", "# jit runners"]
 
-  # Home hero terminal demo.
   terminal_title = "~/pacer"
   terminal_lines = [
     '<span class="cs-prefix cs-brand">$</span> pacer serve',
     '<span class="cs-dim">orchestrator: tick interval=5s</span>',
     '<span class="cs-dim">reaper:       tick interval=60s</span>',
-    '<span class="cs-dim">webhook → pool match → spawn</span>',
+    '<span class="cs-dim">webhook -> pool match -> spawn</span>',
     '',
-    '<span class="cs-ok">spawn   </span> i-0a1b2c · pool=large · spot · t3.large',
-    '<span class="cs-ok">register</span> jit-config minted · ephemeral',
-    '<span class="cs-dim">complete · 47s · shutdown -h now</span>',
+    '<span class="cs-ok">spawn   </span> i-0a1b2c - pool=large - spot - t3.large',
+    '<span class="cs-ok">register</span> jit-config minted - ephemeral',
+    '<span class="cs-dim">complete - 47s - shutdown -h now</span>',
   ]
+
+[[params.features]]
+title = "Webhook to instance"
+description = "A workflow_job webhook binds to a project through the repo, picks a pool from the runs-on labels, and the orchestrator claims the job and launches an instance for it. No queue service, no lambda - one 5s tick over SQLite."
+
+[[params.features]]
+title = "Projects, pools, launch templates"
+description = "A project is a logical grouping with a concurrency ceiling and cascading tags. Each of its pools owns one materialized EC2 launch template: AMI, instance types, subnets, security groups, root volume, runtime cap, spot toggle."
+
+[[params.features]]
+title = "On-demand or spot, per pool"
+description = "CreateFleet over every instance-type x subnet combination, with cost, lowest-price, capacity or priority allocation. Capacity errors are backed off and retried; a bad AMI or a missing IAM role fails immediately."
+
+[[params.features]]
+title = "JIT runner registration"
+description = "GitHub App auth only. The instance bootstraps against the server, collects a single-use HMAC callback token, and gets a just-in-time ephemeral runner config that never touches disk. No long-lived runner tokens on the machine."
+
+[[params.features]]
+title = "Reaped, and costed"
+description = "Instances past their pool's max runtime are terminated and the job marked reaped. An at-launch USD/hour quote from the Pricing API rolls up into a per-job cost on completion, best-effort and never blocking a spawn."
+
+[[params.features]]
+title = "One binary to run"
+description = "Go and SQLite, with the Vue 3 console embedded. Local or OIDC sign-in, TLS in-process (self-signed, operator PEM or Let's Encrypt), structured logs, and an audit trail of everything the orchestrator did."
 
 [markup]
   [markup.goldmark.renderer]
@@ -46,30 +88,31 @@ enableRobotsTXT = true
     endLevel   = 4
     ordered    = false
   [markup.highlight]
-    style                = "github-dark"
-    lineNos              = false
-    noClasses            = true
-    tabWidth             = 2
-    codeFences           = true
-    guessSyntax          = true
+    style       = "github-dark"
+    lineNos     = false
+    noClasses   = true
+    tabWidth    = 2
+    codeFences  = true
+    guessSyntax = true
 
-[outputs]
-  home = ["HTML"]
-  page = ["HTML"]
-  section = ["HTML"]
-
-[taxonomies]
-  tag = "tags"
-
+# Top navigation. The GitHub link is the CTA button, not a menu entry.
 [[menu.main]]
   name   = "Description"
   url    = "/description/"
   weight = 10
+  [menu.main.params]
+  icon = "book-open"
+
 [[menu.main]]
   name   = "Installation"
   url    = "/installation/"
   weight = 20
-[[menu.main]]
-  name   = "GitHub"
-  url    = "https://github.com/YouSysAdmin/pacer"
-  weight = 30
+  [menu.main.params]
+  icon = "server"
+
+# JSON on the home page is the client-side search index (the theme's
+# layouts/index.json), fetched by the search dialog on first open.
+[outputs]
+  home    = ["HTML", "JSON"]
+  page    = ["HTML"]
+  section = ["HTML"]

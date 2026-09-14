@@ -1,0 +1,10 @@
+name        = "Pacer Docs"
+license     = "Proprietary"
+description = "Pacer documentation theme. Dark-first, terminal energy, ink accent."
+homepage    = ""
+tags        = ["docs", "documentation", "dark"]
+features    = ["sidebar", "toc", "toc rail", "search", "github-dark code"]
+min_version = "0.150.0"
+
+[author]
+  name = "YouSysAdmin"

@@ -2,6 +2,8 @@
 title: "Installation"
 description: "Stand up Pacer end-to-end: GitHub App on the GitHub side, IAM role and prerequisites on the AWS side, then the binary itself."
 weight: 20
+icon: "server"
+sidebar_index: true
 ---
 
 Three pieces have to line up before the first webhook can spawn an instance:

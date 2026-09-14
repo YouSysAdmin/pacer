@@ -1,0 +1,21 @@
+{{- /*
+  Root-relative links in the prose ("/installation/", "/description/ui/") are
+  written as if the site sat at the root of its host. On GitHub Pages a project
+  site sits at /<repo>/ instead, and a link starting with / leaves the site.
+  So every root-relative destination is re-rooted through relURL, which
+  prepends whatever path the configured baseURL carries: at the root
+  /installation/ stays /installation/, under Pages it becomes
+  /pacer/installation/.
+
+  THE LEADING SLASH IS TRIMMED FIRST because relURL treats a path that already
+  starts with / as final and hands it back untouched - only a relative path
+  gets the base path prepended.
+
+  Protocol-relative URLs (//host/x) are left alone, as is every other
+  destination (absolute URLs, relative paths, anchors, mailto).
+*/ -}}
+{{- $href := .Destination -}}
+{{- if and (hasPrefix $href "/") (not (hasPrefix $href "//")) -}}
+  {{- $href = strings.TrimPrefix "/" $href | relURL -}}
+{{- end -}}
+<a href="{{ $href }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text }}</a>
