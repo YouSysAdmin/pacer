@@ -4,9 +4,9 @@
 
 # Rendered by terraform from examples/terraform/modules/pacer/templates/config.yaml.tftpl
 # Long-lived secrets (jwt_secret, callback_hmac_secret, webhook_secret,
-# oidc.client_secret) are NOT in this file -- they're loaded from
-# /etc/pacer/secrets.env by the systemd unit and override the empty
-# values below at startup.
+# oidc.client_secret) are NOT in this file -- the systemd unit fetches
+# them from Secrets Manager into /etc/pacer/secrets.env, and they override
+# the empty values below at startup.
 
 server:
   addr: 0.0.0.0:${listen_port}

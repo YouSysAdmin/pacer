@@ -1,7 +1,7 @@
 # Pacer Terraform examples
 
-Reference module + a wired-up example. Provisioner is Terraform 1.5+
-with AWS provider 5.x.
+Reference module + a wired-up example. Provisioner is Terraform 1.11+
+with AWS provider 5.89+.
 
 ```
 modules/

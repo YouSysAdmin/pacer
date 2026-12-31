@@ -49,19 +49,15 @@ locals {
   systemd_unit = templatefile("${path.module}/templates/pacer.service.tftpl", {})
 
   user_data = templatefile("${path.module}/templates/user-data.sh.tftpl", {
-    pacer_version          = var.pacer_version
-    pacer_repo             = var.pacer_repo
-    pacer_release_url      = var.pacer_release_url
-    config_yaml            = local.config_yaml
-    systemd_unit           = local.systemd_unit
-    jwt_secret             = var.jwt_secret
-    webhook_secret         = var.webhook_secret
-    callback_hmac_secret   = var.callback_hmac_secret
-    github_app_private_key = var.github_app_private_key
-    tls_mode               = var.tls_mode
-    tls_cert_pem           = var.tls_cert_pem
-    tls_key_pem            = var.tls_key_pem
-    oidc_client_secret     = var.oidc_client_secret
+    pacer_version     = var.pacer_version
+    pacer_repo        = var.pacer_repo
+    pacer_release_url = var.pacer_release_url
+    config_yaml       = local.config_yaml
+    systemd_unit      = local.systemd_unit
+    fetch_secrets = templatefile("${path.module}/templates/fetch-secrets.sh.tftpl", {
+      region     = var.region
+      secret_arn = aws_secretsmanager_secret.host.arn
+    })
   })
 }
 
@@ -125,6 +121,12 @@ resource "aws_instance" "pacer" {
   }
 
   tags = merge(var.tags, { Name = "${var.name_prefix}-host" })
+
+  # The host reads its secrets on first boot.
+  depends_on = [
+    aws_secretsmanager_secret_version.host,
+    aws_iam_role_policy.host_secrets,
+  ]
 
   lifecycle {
     # Avoid replacing the host on every AMI refresh -- the binary updates

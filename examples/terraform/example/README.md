@@ -41,10 +41,12 @@ terraform apply
    sudo cat /var/lib/pacer/bootstrap-password
    sudo rm /var/lib/pacer/bootstrap-password
    ```
+   Pacer up to v0.7.1 has no such file: use
+   `sudo journalctl -u pacer | grep -A2 'AUTH BOOTSTRAP'`.
 4. Browse to `https://<fqdn>/`. Log in as `var.operator_email` with
    that password.
 5. Register a project and a pool. For the pool's "IAM instance profile"
-   field, paste `terraform output -raw runner_instance_profile`.
+   field, paste the name from `terraform output runner_instance_profiles`.
 6. Build a runner AMI with Packer (`examples/packer/runner-ami/`) and
    paste the AMI id into the pool's `ami_id` field.
 

@@ -19,9 +19,10 @@ variable "tags" {
 # ---- runner IAM ------------------------------------------------------
 
 variable "runners" {
-  description = "Runner roles to create. Map keyed by role + instance-profile name (the key is what you paste into each pool's \"IAM instance profile\" field in the Pacer UI). Each entry tunes whether SSM / CloudWatch logging is enabled and which extra managed-policy ARNs to attach. Pass an empty map to create none (then use additional_runner_role_arns to wire externally-declared roles)."
+  description = "Runner roles to create. Map keyed by role + instance-profile name (the key is what you paste into each pool's \"IAM instance profile\" field in the Pacer UI). enable_cloudwatch_logs lets the runner write logs and metrics, enable_ssm allows a Session Manager shell on it, additional_policy_arns attaches more managed policies. Every job can use whatever its runner role allows. Pass an empty map to create none (then use additional_runner_role_arns to wire externally-declared roles)."
   type = map(object({
     enable_cloudwatch_logs = optional(bool, false)
+    enable_ssm             = optional(bool, false)
     additional_policy_arns = optional(list(string), [])
   }))
   default = {
@@ -74,9 +75,15 @@ variable "ami_id" {
 }
 
 variable "key_name" {
-  description = "Optional EC2 keypair for SSH break-glass. Leave empty to disable; SSM Session Manager remains available if the runner role has it."
+  description = "Optional EC2 keypair for SSH break-glass. Leave empty to disable; see enable_host_ssm for shell access without a keypair."
   type        = string
   default     = ""
+}
+
+variable "enable_host_ssm" {
+  description = "Allow a Session Manager shell on the host. Anyone in the account with ssm:StartSession on the instance then gets root on it."
+  type        = bool
+  default     = false
 }
 
 variable "root_volume_gb" {
@@ -146,14 +153,14 @@ variable "acme_email" {
 }
 
 variable "tls_cert_pem" {
-  description = "PEM certificate contents (full chain). Required when tls_mode=manual. Written to /etc/pacer/tls/cert.pem by user-data. Pass via TF_VAR_tls_cert_pem=\"$(cat fullchain.pem)\"."
+  description = "PEM certificate contents (full chain). Required when tls_mode=manual. Stored in Secrets Manager, written to /etc/pacer/tls/cert.pem on every start. Pass via TF_VAR_tls_cert_pem=\"$(cat fullchain.pem)\"."
   type        = string
   default     = ""
   sensitive   = true
 }
 
 variable "tls_key_pem" {
-  description = "PEM private key contents. Required when tls_mode=manual. Written to /etc/pacer/tls/key.pem by user-data."
+  description = "PEM private key contents. Required when tls_mode=manual. Stored in Secrets Manager, written to /etc/pacer/tls/key.pem on every start."
   type        = string
   default     = ""
   sensitive   = true
@@ -200,7 +207,7 @@ variable "session_ttl" {
 }
 
 variable "operator_email" {
-  description = "Bootstrap-once local user email. Pacer writes the random password to /var/lib/pacer/bootstrap-password on first boot. Required when auth_local_enabled=true."
+  description = "Bootstrap-once local user email. Pacer writes the random password to /var/lib/pacer/bootstrap-password on first boot (versions up to v0.7.1 print it to journald instead). Required when auth_local_enabled=true."
   type        = string
   default     = ""
 }

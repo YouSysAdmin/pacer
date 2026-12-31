@@ -11,8 +11,12 @@ Wants=network-online.target
 Type=simple
 User=pacer
 Group=pacer
+
+# "+" runs it as root. The file does not exist before the first run, hence
+# the "-" below.
+ExecStartPre=+/usr/local/sbin/pacer-fetch-secrets
 ExecStart=/usr/local/bin/pacer serve --config /etc/pacer/config.yaml
-EnvironmentFile=/etc/pacer/secrets.env
+EnvironmentFile=-/etc/pacer/secrets.env
 Restart=on-failure
 RestartSec=5s
 WorkingDirectory=/var/lib/pacer

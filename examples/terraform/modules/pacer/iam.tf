@@ -32,19 +32,58 @@ resource "aws_iam_instance_profile" "runner" {
   tags     = var.tags
 }
 
-# SSM is handy for break-glass shell access. Off by default because the
-# actions/runner already streams stdout to GitHub and reaped instances
-# should be replaced, not debugged in-place.
-resource "aws_iam_role_policy_attachment" "runner_ssm" {
-  for_each   = { for k, v in var.runners : k => v if v.enable_cloudwatch_logs }
-  role       = aws_iam_role.runner[each.key].name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+# Session Manager shell, for break-glass access. Not the AWS managed
+# AmazonSSMManagedInstanceCore, which also reads every SSM parameter in
+# the account, and jobs hold the runner role.
+data "aws_iam_policy_document" "session_manager" {
+  statement {
+    actions = [
+      "ssm:UpdateInstanceInformation",
+      "ssmmessages:CreateControlChannel",
+      "ssmmessages:CreateDataChannel",
+      "ssmmessages:OpenControlChannel",
+      "ssmmessages:OpenDataChannel",
+    ]
+    resources = ["*"]
+  }
 }
 
-resource "aws_iam_role_policy_attachment" "runner_cloudwatch" {
-  for_each   = { for k, v in var.runners : k => v if v.enable_cloudwatch_logs }
-  role       = aws_iam_role.runner[each.key].name
-  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+resource "aws_iam_role_policy" "runner_ssm" {
+  for_each = { for k, v in var.runners : k => v if v.enable_ssm }
+  name     = "session-manager"
+  role     = aws_iam_role.runner[each.key].id
+  policy   = data.aws_iam_policy_document.session_manager.json
+}
+
+resource "aws_iam_role_policy" "host_ssm" {
+  count  = var.enable_host_ssm ? 1 : 0
+  name   = "session-manager"
+  role   = aws_iam_role.orchestrator.id
+  policy = data.aws_iam_policy_document.session_manager.json
+}
+
+# Write-only. Not the AWS managed CloudWatchAgentServerPolicy, which lets
+# jobs list the tags of every EC2 resource in the account.
+data "aws_iam_policy_document" "runner_cloudwatch" {
+  statement {
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+    ]
+    resources = ["arn:aws:logs:${var.region}:${local.account_id}:log-group:*"]
+  }
+  statement {
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "runner_cloudwatch" {
+  for_each = { for k, v in var.runners : k => v if v.enable_cloudwatch_logs }
+  name     = "cloudwatch-write"
+  role     = aws_iam_role.runner[each.key].id
+  policy   = data.aws_iam_policy_document.runner_cloudwatch.json
 }
 
 # Flatten (runner, policy_arn) pairs so each attachment gets a unique key.

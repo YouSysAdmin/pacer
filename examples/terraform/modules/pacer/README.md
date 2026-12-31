@@ -11,6 +11,7 @@ declared elsewhere, pass their ARNs via `additional_runner_role_arns`.
 
 ```
 main.tf          EC2 instance + SG + EIP + AMI lookup
+secrets.tf       Secrets Manager secret + the host's read access
 iam.tf           orchestrator + runner roles, policy, instance profiles
 locals.tf        EC2 ARN prefixes used by the orchestrator policy
 terraform.tf     provider requirements + caller identity
@@ -20,6 +21,7 @@ templates/
   config.yaml.tftpl   pacer config rendered at apply time
   pacer.service.tftpl systemd unit
   user-data.sh.tftpl  cloud-init bootstrap
+  fetch-secrets.sh.tftpl  reads the secret on every service start
 ```
 
 ## What gets created
@@ -50,6 +52,32 @@ terraform apply
 
 Or place them in a `terraform.tfvars` that is `.gitignore`d.
 
+The module stores them in one Secrets Manager secret (about $0.40 a
+month) that the host role may read. They are in neither the user-data nor
+the terraform state, but a saved plan file does contain them. A custom
+`ami_id` needs the `aws` CLI and `python3`. Amazon Linux 2023 has both.
+A host in a private subnet needs a route to Secrets Manager (NAT or a VPC
+endpoint).
+
+To rotate a secret, apply with the new value, then run
+`systemctl restart pacer` on the host.
+
+### Upgrading from a version that kept secrets in user-data
+
+This change **replaces the host, and the SQLite file on its disk goes with
+it**. Before `terraform apply`:
+
+1. Let the queue drain.
+2. Download a config export on the console's **Backup** page. It holds
+   projects, pools and repo bindings, not jobs or the audit log. To keep
+   those, snapshot the root volume or copy `/var/lib/pacer/state.db`.
+3. Generate **new** values for every secret, including the GitHub App key,
+   and delete the old key in the App settings. Anyone with read access to
+   EC2 could have read the old ones.
+
+Afterwards import the export. Runners that relied on
+`enable_cloudwatch_logs` for a shell now need `enable_ssm = true`.
+
 ## TLS modes
 
 `tls_mode` selects how the binary terminates TLS. All four modes the
@@ -59,7 +87,7 @@ binary supports are wired:
 |------------------|------------------------------------|-----------------------------------------------------------------------------------------------------|
 | `none`           | --                                 | plain HTTP on `listen_port`. Use behind ALB / nginx that terminates TLS.                            |
 | `acme` (default) | `fqdn`, `acme_email`               | Let's Encrypt http-01. Opens :80 in the SG too. `cache_dir = /var/lib/pacer/acme` survives reboots. |
-| `manual`         | `tls_cert_pem`, `tls_key_pem`      | User-data writes `/etc/pacer/tls/{cert,key}.pem` (mode 0640, root:pacer).                           |
+| `manual`         | `tls_cert_pem`, `tls_key_pem`      | Written from Secrets Manager to `/etc/pacer/tls/{cert,key}.pem` (mode 0640, root:pacer).            |
 | `self`           | `fqdn` (+ optional `tls_self_alg`) | In-memory self-signed cert at startup. Handy for IP-only / private-network deploys.                 |
 
 Preconditions on `aws_instance.pacer` enforce the per-mode required
@@ -149,7 +177,8 @@ module "pacer" {
       ]
     }
     "pacer-runner-debug" = {
-      enable_cloudwatch_logs = true
+      enable_cloudwatch_logs = true # write logs and metrics
+      enable_ssm             = true # Session Manager shell
     }
   }
 }

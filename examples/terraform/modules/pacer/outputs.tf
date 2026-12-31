@@ -29,6 +29,11 @@ output "console_url" {
   value       = var.public_url
 }
 
+output "secret_arn" {
+  description = "Secrets Manager secret with the host secrets. After a rotation through terraform, restart pacer on the host."
+  value       = aws_secretsmanager_secret.host.arn
+}
+
 # ---- orchestrator IAM ------------------------------------------------
 
 output "orchestrator_role_arn" {

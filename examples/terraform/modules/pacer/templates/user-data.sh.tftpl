@@ -9,7 +9,10 @@ exec > >(tee /var/log/pacer-bootstrap.log) 2>&1
 
 echo "==> creating pacer user + dirs"
 useradd --system --home-dir /var/lib/pacer --shell /usr/sbin/nologin pacer || true
-install -d -o pacer -g pacer -m 0750 /var/lib/pacer /etc/pacer /var/lib/pacer/acme
+install -d -o pacer -g pacer -m 0750 /var/lib/pacer /var/lib/pacer/acme
+
+# Root owns it, so the service cannot plant links where root writes.
+install -d -o root -g pacer -m 0750 /etc/pacer
 
 echo "==> downloading pacer ${pacer_version}"
 ARCH="$(uname -m)"
@@ -37,42 +40,14 @@ PACER_CONFIG
 chown root:pacer /etc/pacer/config.yaml
 chmod 0640 /etc/pacer/config.yaml
 
-echo "==> writing /etc/pacer/secrets.env"
-# These come from terraform vars (sensitive). Stored locally so a state
-# leak doesn't expose them and so secret rotation is a single-file edit.
-cat >/etc/pacer/secrets.env <<'PACER_SECRETS'
-PACER_AUTH_JWT_SECRET=${jwt_secret}
-PACER_GITHUB_WEBHOOK_SECRET=${webhook_secret}
-PACER_GITHUB_CALLBACK_HMAC_SECRET=${callback_hmac_secret}
-%{ if oidc_client_secret != "" ~}
-PACER_AUTH_OIDC_CLIENT_SECRET=${oidc_client_secret}
-%{ endif ~}
-PACER_SECRETS
-chown root:pacer /etc/pacer/secrets.env
-chmod 0640 /etc/pacer/secrets.env
-
-echo "==> writing /etc/pacer/gh-app.pem"
-cat >/etc/pacer/gh-app.pem <<'PACER_GH_APP_PEM'
-${github_app_private_key}
-PACER_GH_APP_PEM
-chown root:pacer /etc/pacer/gh-app.pem
-chmod 0640 /etc/pacer/gh-app.pem
-
-%{ if tls_mode == "manual" ~}
-echo "==> writing /etc/pacer/tls/{cert,key}.pem"
+echo "==> installing the secrets fetcher"
+command -v aws >/dev/null || { echo "the AMI needs the aws CLI" >&2; exit 1; }
 install -d -o root -g pacer -m 0750 /etc/pacer/tls
-cat >/etc/pacer/tls/cert.pem <<'PACER_TLS_CERT'
-${tls_cert_pem}
-PACER_TLS_CERT
-chown root:pacer /etc/pacer/tls/cert.pem
-chmod 0640 /etc/pacer/tls/cert.pem
-
-cat >/etc/pacer/tls/key.pem <<'PACER_TLS_KEY'
-${tls_key_pem}
-PACER_TLS_KEY
-chown root:pacer /etc/pacer/tls/key.pem
-chmod 0640 /etc/pacer/tls/key.pem
-%{ endif ~}
+cat >/usr/local/sbin/pacer-fetch-secrets <<'PACER_FETCH'
+${fetch_secrets}
+PACER_FETCH
+chown root:root /usr/local/sbin/pacer-fetch-secrets
+chmod 0755 /usr/local/sbin/pacer-fetch-secrets
 
 echo "==> installing systemd unit"
 cat >/etc/systemd/system/pacer.service <<'PACER_UNIT'
