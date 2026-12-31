@@ -293,6 +293,65 @@ func (c *Client) deleteRunner(ctx context.Context, installationID int64, url str
 	}
 }
 
+// RunnerBusyRepo reports whether a repository runner has a job. A
+// runner GitHub no longer knows is not busy.
+func (c *Client) RunnerBusyRepo(ctx context.Context, installationID int64, repoOwner, repoName string, runnerID int64) (bool, error) {
+	url := fmt.Sprintf("%s/repos/%s/%s/actions/runners/%d", apiBase, neturl.PathEscape(repoOwner), neturl.PathEscape(repoName), runnerID)
+
+	return c.runnerBusy(ctx, installationID, url)
+}
+
+// RunnerBusyOrg is the org-scoped variant of RunnerBusyRepo.
+func (c *Client) RunnerBusyOrg(ctx context.Context, installationID int64, orgName string, runnerID int64) (bool, error) {
+	url := fmt.Sprintf("%s/orgs/%s/actions/runners/%d", apiBase, neturl.PathEscape(orgName), runnerID)
+
+	return c.runnerBusy(ctx, installationID, url)
+}
+
+func (c *Client) runnerBusy(ctx context.Context, installationID int64, url string) (bool, error) {
+	instTok, err := c.InstallationToken(ctx, installationID)
+	if err != nil {
+		return false, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false, fmt.Errorf("build get-runner request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+instTok)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("get runner: %w", err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return false, fmt.Errorf("read runner: %w", err)
+	}
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return false, nil
+	default:
+		return false, newAPIError("get runner", resp.StatusCode, resp.Status, body)
+	}
+
+	var out struct {
+		Busy bool `json:"busy"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return false, fmt.Errorf("decode runner: %w", err)
+	}
+
+	return out.Busy, nil
+}
+
 // WorkflowJob fetches the current state of a workflow job (steps, status,
 // conclusion, timing) from GitHub. Used by the job-detail endpoint to
 // refresh `jobs.payload` while the modal is open, since the

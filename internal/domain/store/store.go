@@ -43,7 +43,7 @@ type Store struct {
 type UserStore interface {
 	Get(ctx context.Context, email string) (*user.User, error)
 	GetByID(ctx context.Context, id string) (*user.User, error)
-	GetByOIDCSubject(ctx context.Context, sub string) (*user.User, error)
+	GetByOIDCSubject(ctx context.Context, issuer, sub string) (*user.User, error)
 	Put(ctx context.Context, u *user.User) error
 	Delete(ctx context.Context, email string) error
 	List(ctx context.Context) ([]*user.User, error)
@@ -52,6 +52,17 @@ type UserStore interface {
 
 	// RevokeSessions ends every session issued at version.
 	RevokeSessions(ctx context.Context, id string, version int) error
+
+	// CountWithPassword counts the users who can sign in locally.
+	CountWithPassword(ctx context.Context) (int, error)
+
+	// SetPassword and LinkOIDC change an enabled user only. False
+	// means there is no such user.
+	SetPassword(ctx context.Context, id, hash string) (bool, error)
+	LinkOIDC(ctx context.Context, id, issuer, sub string) (bool, error)
+
+	// SettleOIDCLinks brings links made by older versions up to date.
+	SettleOIDCLinks(ctx context.Context, issuer string) error
 }
 
 type ProjectStore interface {
@@ -70,6 +81,13 @@ type ProjectStore interface {
 	// Used to enforce the project-wide ceiling (Project.MaxConcurrentRunners).
 	// Zero ceiling means skip the check at the orchestrator's claim-time gate.
 	ConcurrentRunnerCount(ctx context.Context, projectID string) (int, error)
+
+	// ActiveCount totals queued and in-flight jobs and live instances.
+	// The scope and the org cannot change while there are any.
+	ActiveCount(ctx context.Context, projectID string) (jobs, instances int, err error)
+
+	// PinOrgGitHubID records the numeric org id, once per org_name.
+	PinOrgGitHubID(ctx context.Context, id string, orgID int64) error
 }
 
 // PoolStore is the persistence contract for pools - each pool owns
@@ -92,6 +110,14 @@ type PoolStore interface {
 	// claimed (Claim joins pools), so deletion must be blocked while
 	// any non-terminal job references the pool.
 	ActiveJobCount(ctx context.Context, poolID string) (int, error)
+
+	// LiveInstanceCount counts the pool's instances that have not ended.
+	LiveInstanceCount(ctx context.Context, poolID string) (int, error)
+
+	// SetLaunchTemplate and ClearDefault write only their own columns.
+	// Writing a whole row read earlier would undo a concurrent edit.
+	SetLaunchTemplate(ctx context.Context, id, ltID string, version int) error
+	ClearDefault(ctx context.Context, projectID, exceptID string) error
 }
 
 type RepoStore interface {
@@ -101,6 +127,9 @@ type RepoStore interface {
 	List(ctx context.Context) ([]*repo.Repo, error)
 	ListByProject(ctx context.Context, projectID string) ([]*repo.Repo, error)
 	ConcurrentRunnerCount(ctx context.Context, fullName string) (int, error)
+
+	// PinGitHubID records the numeric repository id, once per binding.
+	PinGitHubID(ctx context.Context, fullName string, id int64) error
 }
 
 // JobStore is the persistence contract for the job queue + lifecycle.
@@ -187,6 +216,22 @@ type JobStore interface {
 	// attempts counter. Used when capacity-class spawn failures should
 	// retry rather than fail the job.
 	Reschedule(ctx context.Context, id string, attempts int, nextRetryAt time.Time) error
+
+	// FailSpawn fails a job whose launch failed for good. Returns
+	// ErrStatusConflict when another runner took the job meanwhile.
+	FailSpawn(ctx context.Context, id, message string, now time.Time) error
+
+	// CancelUnbound finishes queued jobs whose repo lost its binding.
+	CancelUnbound(ctx context.Context, now time.Time) ([]string, error)
+	RepoQueuedCount(ctx context.Context, projectID, repoFullName string) (int, error)
+
+	// RunnerWanted reports whether a waiting job could use a spare
+	// runner registered for j.
+	RunnerWanted(ctx context.Context, j *job.Job) (bool, error)
+
+	// RanOtherJob reports whether GitHub ran a job other than id on
+	// the instance.
+	RanOtherJob(ctx context.Context, instanceID, id string) (bool, error)
 	ReclaimStale(ctx context.Context, cutoff time.Time) (int, error)
 
 	// List returns matching rows with FailureLog and Payload blanked -

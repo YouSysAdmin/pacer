@@ -5,6 +5,9 @@
 package repo
 
 import (
+	"context"
+	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -65,6 +68,20 @@ func (h *Handler) Bind(c *fiber.Ctx) error {
 			"project is org-scoped, webhooks for the org route via repository.owner.login - no per-repo binding needed")
 	}
 
+	existing, err := h.Runtime.Store.Repo.Get(c.UserContext(), in.FullName)
+	if err != nil {
+		return response.Internal(c, err)
+	}
+
+	reason, err := RebindBlocked(c.UserContext(), h.Runtime, existing, in.ProjectID)
+	if err != nil {
+		return response.Internal(c, err)
+	}
+
+	if reason != "" {
+		return response.Conflict(c, reason)
+	}
+
 	r := &repomodel.Repo{
 		FullName:             in.FullName,
 		ProjectID:            in.ProjectID,
@@ -83,8 +100,43 @@ func (h *Handler) Bind(c *fiber.Ctx) error {
 	return response.Created(c, r)
 }
 
+// RebindBlocked says why a bound repo cannot move to another project
+// now, or returns "". Its queued jobs belong to pools of the old one.
+func RebindBlocked(ctx context.Context, rt *env.Runtime, existing *repomodel.Repo, projectID string) (string, error) {
+	if existing == nil || existing.ProjectID == projectID {
+		return "", nil
+	}
+
+	n, err := rt.Store.Job.RepoQueuedCount(ctx, existing.ProjectID, existing.FullName)
+	if err != nil || n == 0 {
+		return "", err
+	}
+
+	return fmt.Sprintf("repo has %d queued jobs in its current project, wait for them or unbind it first, which cancels them", n), nil
+}
+
+// fullNameParam joins the owner and name path segments. The console
+// sends them percent-encoded and Fiber hands them over as they came.
+func fullNameParam(c *fiber.Ctx) (string, error) {
+	owner, err := url.PathUnescape(c.Params("owner"))
+	if err != nil {
+		return "", err
+	}
+
+	name, err := url.PathUnescape(c.Params("name"))
+	if err != nil {
+		return "", err
+	}
+
+	return owner + "/" + name, nil
+}
+
 func (h *Handler) Get(c *fiber.Ctx) error {
-	fullName := c.Params("owner") + "/" + c.Params("name")
+	fullName, err := fullNameParam(c)
+	if err != nil {
+		return response.BadRequest(c, "malformed repo name")
+	}
+
 	r, err := h.Runtime.Store.Repo.Get(c.UserContext(), fullName)
 	if err != nil {
 		return response.Internal(c, err)
@@ -116,8 +168,14 @@ func (h *Handler) ListByProject(c *fiber.Ctx) error {
 	return response.Success(c, rs)
 }
 
+// Unbind removes the binding. The orchestrator then cancels the repo's
+// queued jobs, and the reaper ends its idle runners.
 func (h *Handler) Unbind(c *fiber.Ctx) error {
-	fullName := c.Params("owner") + "/" + c.Params("name")
+	fullName, err := fullNameParam(c)
+	if err != nil {
+		return response.BadRequest(c, "malformed repo name")
+	}
+
 	r, err := h.Runtime.Store.Repo.Get(c.UserContext(), fullName)
 	if err != nil {
 		return response.Internal(c, err)
@@ -131,7 +189,9 @@ func (h *Handler) Unbind(c *fiber.Ctx) error {
 		return response.Internal(c, err)
 	}
 
-	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionRepoUnbound, "repo", fullName, "")
+	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionRepoUnbound, "repo", fullName, audit.Detail(map[string]any{
+		"project_id": r.ProjectID,
+	}))
 
 	return response.NoContent(c)
 }

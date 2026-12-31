@@ -298,3 +298,34 @@ func TestError_PreRunningStillMarksFailed(t *testing.T) {
 		t.Fatalf("status: got %q, want failed", j.Status)
 	}
 }
+
+// Pool runners take each other's jobs, so the workflow on a host could
+// write a report into the job the host was launched for.
+func TestError_ReportFromAHostThatRanAnotherJobIsNotAttached(t *testing.T) {
+	for name, sql := range map[string]string{
+		"host ran another job": `UPDATE jobs SET runner_instance_id = 'i-own' WHERE id = 'other'`,
+		"job ran elsewhere":    `UPDATE jobs SET runner_instance_id = 'i-other' WHERE id = 'own'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			seedProjectAndPool(t, h.rt)
+			tok := seedClaimedJob(t, h.rt, "own", "i-own")
+			seedClaimedJob(t, h.rt, "other", "i-other")
+			if _, err := h.rt.DB.DB().ExecContext(t.Context(), sql); err != nil {
+				t.Fatal(err)
+			}
+
+			resp := h.postJSON(t, "/api/runner/error", map[string]any{
+				"job_id": "own", "callback_token": tok, "stage": "bootstrap", "exit_code": 1, "log": "forged",
+			})
+			if resp.StatusCode != http.StatusNoContent {
+				t.Fatalf("status: %d", resp.StatusCode)
+			}
+
+			j, err := h.rt.Store.Job.Get(t.Context(), "own")
+			if err != nil || j.Status != jobmodel.StatusClaimed || j.FailureLog != "" || j.FailureMessage != "" {
+				t.Fatalf("job: %+v %v", j, err)
+			}
+		})
+	}
+}

@@ -15,8 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"uuid"
+
+	"github.com/gofiber/fiber/v2"
 
 	"github.com/yousysadmin/pacer/internal/core/callback"
 	"github.com/yousysadmin/pacer/internal/core/env"
@@ -616,6 +617,24 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 	}
 
 	msg := failureMessage(stage, in.ExitCode, in.Line)
+
+	// Pool runners take each other's jobs. A report from a host that ran
+	// somebody else's job, or whose own job ran elsewhere, says nothing
+	// about this job, and the workflow on the host could have written it.
+	foreign := isDisplaced(j)
+	if !foreign && j.InstanceID != "" {
+		foreign, err = h.Runtime.Store.Job.RanOtherJob(c.UserContext(), j.InstanceID, j.ID)
+		if err != nil {
+			return response.Internal(c, err)
+		}
+	}
+
+	if foreign {
+		slog.Warn("runner.error: host did not run this job, report not attached",
+			"job_id", j.ID, "instance_id", j.InstanceID, "ran_on", j.RunnerInstanceID, "stage", stage, "msg", msg)
+
+		return response.NoContent(c)
+	}
 
 	now := time.Now().UTC()
 

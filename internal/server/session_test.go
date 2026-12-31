@@ -43,7 +43,14 @@ func sessionServer(t *testing.T, prov *pacoidc.Provider) (*Server, *env.Runtime)
 
 func (s *Server) request(t *testing.T, method, path string, cookies ...*http.Cookie) *http.Response {
 	t.Helper()
-	req := httptest.NewRequest(method, path, nil)
+
+	return s.requestJSON(t, method, path, "", cookies...)
+}
+
+func (s *Server) requestJSON(t *testing.T, method, path, body string, cookies ...*http.Cookie) *http.Response {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	for _, c := range cookies {
 		req.AddCookie(c)
 	}

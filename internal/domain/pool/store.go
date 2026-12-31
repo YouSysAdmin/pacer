@@ -120,6 +120,36 @@ func (s *Store) Put(ctx context.Context, p *poolmodel.Pool) error {
 	return err
 }
 
+// SetLaunchTemplate stores the launch template pointer and nothing
+// else, so it cannot undo an edit made since the pool was read.
+func (s *Store) SetLaunchTemplate(ctx context.Context, id, ltID string, version int) error {
+	_, err := s.db.ExecContext(ctx, `
+        UPDATE pools SET launch_template_id = ?, launch_template_version = ?, updated_at = ?
+        WHERE id = ?`, dbutil.NullStr(ltID), version, time.Now().UTC(), id)
+
+	return err
+}
+
+// ClearDefault drops the default flag from every pool of the project
+// except one.
+func (s *Store) ClearDefault(ctx context.Context, projectID, exceptID string) error {
+	_, err := s.db.ExecContext(ctx, `
+        UPDATE pools SET is_default = 0, updated_at = ?
+        WHERE project_id = ? AND id <> ? AND is_default = 1`, time.Now().UTC(), projectID, exceptID)
+
+	return err
+}
+
+// LiveInstanceCount counts the pool's instances that have not ended.
+func (s *Store) LiveInstanceCount(ctx context.Context, poolID string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM instances WHERE pool_id = ? AND state IN ('starting','running')`,
+		poolID).Scan(&n)
+
+	return n, err
+}
+
 // Delete removes a pool. Historical jobs and instances reference the pool via
 // FK ON DELETE RESTRICT, so this transactionally NULLs out their pool_id
 // first (preserving the rows for audit/cost rollups, severing only the link)

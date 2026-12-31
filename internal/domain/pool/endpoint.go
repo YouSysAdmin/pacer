@@ -6,18 +6,17 @@ package pool
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
 
+	"uuid"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/gofiber/fiber/v2"
-	"uuid"
 
 	"github.com/yousysadmin/pacer/internal/core/auditing"
-	"github.com/yousysadmin/pacer/internal/core/ec2lt"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/response"
 	"github.com/yousysadmin/pacer/internal/core/validation"
@@ -155,6 +154,9 @@ func (in *input) finalizeLabels() {
 // so an inconsistent pool (DB row pointing at non-existent LT)
 // is impossible - the failure mode flips to "orphan LT in EC2 console".
 func (h *Handler) Create(c *fiber.Ctx) error {
+	h.Runtime.PoolMu.Lock()
+	defer h.Runtime.PoolMu.Unlock()
+
 	projectID := c.Params("project_id")
 	proj, err := h.Runtime.Store.Project.Get(c.UserContext(), projectID)
 	if err != nil {
@@ -184,11 +186,11 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return response.Conflict(c, fmt.Sprintf("pool %q already exists in this project", p.Name))
 	}
 
-	// Materialize BEFORE touching sibling pools: materializeLT is the
+	// Materialize BEFORE touching sibling pools: Materialize is the
 	// fallible step (bad AMI, missing subnet, EC2 throttle), and
 	// clearing the current default first would leave the project with
 	// no default pool when the save aborts.
-	if err := h.materializeLT(c.UserContext(), p, proj.Name, proj.Tags); err != nil {
+	if err := Materialize(c.UserContext(), h.Runtime, p, proj.Name, proj.Tags); err != nil {
 		return response.BadRequest(c, "ec2: "+err.Error())
 	}
 
@@ -200,7 +202,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return response.Internal(c, err)
 	}
 
-	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionPoolCreated, "pool", p.ID, poolDetailJSON(p))
+	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionPoolCreated, "pool", p.ID, AuditDetail(nil, p, ""))
 
 	return response.Created(c, p)
 }
@@ -208,6 +210,9 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 // Update is PUT /api/pools/:id.
 // Re-materializes the LT (bumps version + sets default) before persisting.
 func (h *Handler) Update(c *fiber.Ctx) error {
+	h.Runtime.PoolMu.Lock()
+	defer h.Runtime.PoolMu.Unlock()
+
 	id := c.Params("id")
 	existing, err := h.Runtime.Store.Pool.Get(c.UserContext(), id)
 	if err != nil {
@@ -252,7 +257,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 
 	// Same ordering rationale as Create: fail on EC2 before mutating
 	// sibling pools' is_default.
-	if err := h.materializeLT(c.UserContext(), p, proj.Name, proj.Tags); err != nil {
+	if err := Materialize(c.UserContext(), h.Runtime, p, proj.Name, proj.Tags); err != nil {
 		return response.BadRequest(c, "ec2: "+err.Error())
 	}
 
@@ -264,7 +269,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		return response.Internal(c, err)
 	}
 
-	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionPoolUpdated, "pool", p.ID, poolDetailJSON(p))
+	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionPoolUpdated, "pool", p.ID, AuditDetail(existing, p, ""))
 
 	return response.Success(c, p)
 }
@@ -303,6 +308,9 @@ func (h *Handler) ListByProject(c *fiber.Ctx) error {
 }
 
 func (h *Handler) Delete(c *fiber.Ctx) error {
+	h.Runtime.PoolMu.Lock()
+	defer h.Runtime.PoolMu.Unlock()
+
 	id := c.Params("id")
 	p, err := h.Runtime.Store.Pool.Get(c.UserContext(), id)
 	if err != nil {
@@ -325,6 +333,16 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 
 	if active > 0 {
 		return response.Conflict(c, fmt.Sprintf("pool has %d queued or active jobs, wait or cancel first", active))
+	}
+
+	// The reaper needs the pool of a live instance for its runtime cap.
+	live, err := h.Runtime.Store.Pool.LiveInstanceCount(c.UserContext(), id)
+	if err != nil {
+		return response.Internal(c, err)
+	}
+
+	if live > 0 {
+		return response.Conflict(c, fmt.Sprintf("pool has %d running instances, wait for them to end first", live))
 	}
 
 	if err := h.Runtime.Store.Pool.Delete(c.UserContext(), id); err != nil {
@@ -376,63 +394,8 @@ func (h *Handler) deleteLaunchTemplate(ctx context.Context, p *poolmodel.Pool) b
 	return true
 }
 
-// materializeLT creates or bumps the EC2 launch template that backs
-// this pool.
-// In aws.disabled dev mode (Runtime.EC2 == nil) the AWS path is skipped
-// and a placeholder LT id + version 1 is stamped so the row is internally
-// consistent and the UI / orchestrator code paths still see
-// "an LT exists" - spawn would obviously fail
-// against AWS, but the orchestrator isn't running in dev anyway.
-func (h *Handler) materializeLT(ctx context.Context, p *poolmodel.Pool, projectName string, projectTags map[string]string) error {
-	if h.Runtime.EC2 == nil {
-		if p.LaunchTemplateID == "" {
-			p.LaunchTemplateID = "lt-dev-" + uuid.New().String()[:8]
-			p.LaunchTemplateVersion = 1
-		} else {
-			p.LaunchTemplateVersion++
-		}
-
-		return nil
-	}
-
-	return ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, p, projectName, projectTags,
-		h.Runtime.Config.Server.PublicURL, h.resolveRunnerVersion(p), h.bootstrapAPIToken())
-}
-
-// bootstrapAPIToken returns the current value from Runtime's atomic
-// cache. The cache is loaded at startup and replaced on rotation, so
-// pool save always bakes the latest token.
-func (h *Handler) bootstrapAPIToken() string {
-	v := h.Runtime.BootstrapAPIToken.Load()
-	if v == nil {
-		return ""
-	}
-
-	return v.(string)
-}
-
-// resolveRunnerVersion returns the actions/runner tag to bake into
-// the LT's user-data. Per-pool pin wins. Otherwise the server's
-// cached latest. Otherwise empty (the script falls back to whatever
-// the AMI baked).
-//
-// Resolved at LT-materialize time, frozen in the LT until the next
-// pool save. To pick up an upstream runner release, re-save the pool.
-func (h *Handler) resolveRunnerVersion(p *poolmodel.Pool) string {
-	if h.Runtime.RunnerVersion == nil {
-		return p.RunnerVersion
-	}
-
-	return h.Runtime.RunnerVersion.Resolve(p.RunnerVersion)
-}
-
-// ensureSingleDefault clears the is_default flag from any other pool
-// in the same project before persisting `p` as default.
-// Pool table has a partial unique index on (project_id) WHERE is_default=1 so
-// the DB itself enforces this - the explicit clear avoids an INSERT
-// failure when an admin edits another pool to be the new default.
 // hasDuplicateName reports whether another pool in the same project
-// already uses p.Name. Checked before materializeLT so the
+// already uses p.Name. Checked before Materialize so the
 // UNIQUE(project_id, name) constraint never fires after an LT version
 // has been created for a save that cannot complete.
 //
@@ -454,28 +417,15 @@ func (h *Handler) hasDuplicateName(ctx context.Context, p *poolmodel.Pool) (bool
 	return false, nil
 }
 
+// ensureSingleDefault clears the default flag from the other pools of
+// the project before p is stored as the default. A partial unique index
+// allows one default per project.
 func (h *Handler) ensureSingleDefault(ctx context.Context, p *poolmodel.Pool) error {
 	if !p.IsDefault {
 		return nil
 	}
 
-	siblings, err := h.Runtime.Store.Pool.ListByProject(ctx, p.ProjectID)
-	if err != nil {
-		return err
-	}
-
-	for _, s := range siblings {
-		if s.ID == p.ID || !s.IsDefault {
-			continue
-		}
-
-		s.IsDefault = false
-		if err := h.Runtime.Store.Pool.Put(ctx, s); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return h.Runtime.Store.Pool.ClearDefault(ctx, p.ProjectID, p.ID)
 }
 
 func poolFromInput(in *input, projectID string) *poolmodel.Pool {
@@ -512,42 +462,4 @@ func poolFromInput(in *input, projectID string) *poolmodel.Pool {
 // errors.Is on a typed error.
 func isFKConstraint(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "FOREIGN KEY constraint failed")
-}
-
-// poolDetailJSON renders the operationally-meaningful pool fields for
-// the audit log. Skips bulky/secret-adjacent fields (tags, user_data_extra)
-// and per-row metadata (timestamps). The row itself is the source of truth
-// for those.
-func poolDetailJSON(p *poolmodel.Pool) string {
-	b, _ := json.Marshal(struct {
-		Name                 string   `json:"name"`
-		AMIID                string   `json:"ami_id"`
-		Spot                 bool     `json:"spot"`
-		SpotFallback         bool     `json:"spot_fallback"`
-		SpawnMethod          string   `json:"spawn_method"`
-		AllocationStrategy   string   `json:"allocation_strategy"`
-		ExtraLabels          []string `json:"extra_labels,omitempty"`
-		MaxRuntimeMinutes    int      `json:"max_runtime_minutes"`
-		MaxConcurrentRunners int      `json:"max_concurrent_runners"`
-		IsDefault            bool     `json:"is_default"`
-		Disabled             bool     `json:"disabled"`
-		LTID                 string   `json:"lt_id"`
-		LTVersion            int      `json:"lt_version"`
-	}{
-		Name:                 p.Name,
-		AMIID:                p.AMIID,
-		Spot:                 p.Spot,
-		SpotFallback:         p.SpotFallback,
-		SpawnMethod:          p.SpawnMethod,
-		AllocationStrategy:   p.AllocationStrategy,
-		ExtraLabels:          p.ExtraLabels,
-		MaxRuntimeMinutes:    p.MaxRuntimeMinutes,
-		MaxConcurrentRunners: p.MaxConcurrentRunners,
-		IsDefault:            p.IsDefault,
-		Disabled:             p.Disabled,
-		LTID:                 p.LaunchTemplateID,
-		LTVersion:            p.LaunchTemplateVersion,
-	})
-
-	return string(b)
 }

@@ -24,7 +24,7 @@ func NewStore(db *sql.DB) *Store {
 }
 
 const repoSelect = `
-SELECT full_name, project_id, max_concurrent_runners, tags, created_at
+SELECT full_name, project_id, max_concurrent_runners, tags, created_at, github_id
 FROM repos`
 
 func (s *Store) Get(ctx context.Context, fullName string) (*repomodel.Repo, error) {
@@ -57,6 +57,15 @@ func (s *Store) Put(ctx context.Context, r *repomodel.Repo) error {
             max_concurrent_runners = excluded.max_concurrent_runners,
             tags = excluded.tags
     `, r.FullName, r.ProjectID, maxConc, string(tags), r.CreatedAt)
+
+	return err
+}
+
+// PinGitHubID records the repository id once. Put never writes it.
+// Only unbinding clears it.
+func (s *Store) PinGitHubID(ctx context.Context, fullName string, id int64) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE repos SET github_id = ? WHERE full_name = ? AND github_id IS NULL`, id, fullName)
 
 	return err
 }
@@ -114,7 +123,8 @@ func scanRepo(r interface{ Scan(...any) error }) (*repomodel.Repo, error) {
 	var rp repomodel.Repo
 	var maxConc sql.NullInt64
 	var tagsJSON string
-	if err := r.Scan(&rp.FullName, &rp.ProjectID, &maxConc, &tagsJSON, &rp.CreatedAt); err != nil {
+	var githubID sql.NullInt64
+	if err := r.Scan(&rp.FullName, &rp.ProjectID, &maxConc, &tagsJSON, &rp.CreatedAt, &githubID); err != nil {
 		return nil, err
 	}
 
@@ -122,6 +132,7 @@ func scanRepo(r interface{ Scan(...any) error }) (*repomodel.Repo, error) {
 		rp.MaxConcurrentRunners = new(int(maxConc.Int64))
 	}
 
+	rp.GitHubID = githubID.Int64
 	dbutil.MustUnmarshalJSON(tagsJSON, &rp.Tags)
 
 	return &rp, nil

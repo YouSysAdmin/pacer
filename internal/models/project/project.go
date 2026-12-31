@@ -45,6 +45,10 @@ type Project struct {
 	// projects. Empty for repo scope.
 	OrgName string `json:"org_name,omitempty"`
 
+	// OrgGitHubID is the numeric id of that org, learned from its first
+	// webhook. 0 = not seen yet.
+	OrgGitHubID int64 `json:"org_github_id,omitzero"`
+
 	// RunnerGroupID is the org's runner group the JIT config registers
 	// into. 0 = "Default" group (id=1). Only meaningful for org scope.
 	RunnerGroupID int       `json:"runner_group_id,omitzero"`

@@ -10,17 +10,18 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"strings"
 
-	"github.com/gofiber/fiber/v2"
 	"uuid"
 
+	"github.com/gofiber/fiber/v2"
+
 	"github.com/yousysadmin/pacer/internal/core/auditing"
-	"github.com/yousysadmin/pacer/internal/core/ec2lt"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/response"
 	"github.com/yousysadmin/pacer/internal/core/validation"
+	"github.com/yousysadmin/pacer/internal/domain/pool"
 	"github.com/yousysadmin/pacer/internal/models/audit"
-	poolmodel "github.com/yousysadmin/pacer/internal/models/pool"
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
 )
 
@@ -129,32 +130,13 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
 
-	// Block scope flips that would orphan existing state. Repo-bound
-	// projects can't become org-scoped while bindings exist. Org
-	// projects can't switch back to repo while pools have queued/active
-	// jobs from the org webhook path.
-	if (existing.Scope == "" || existing.Scope == projectmodel.ScopeRepo) && in.Scope == projectmodel.ScopeOrg {
-		repos, err := h.Runtime.Store.Repo.ListByProject(c.UserContext(), existing.ID)
-		if err != nil {
-			return response.Internal(c, err)
-		}
-
-		if len(repos) > 0 {
-			return response.BadRequest(c,
-				fmt.Sprintf("project has %d bound repos, unbind them before switching to org scope", len(repos)))
-		}
+	reason, err := ScopeChangeBlocked(c.UserContext(), h.Runtime, existing, in.Scope, in.OrgName)
+	if err != nil {
+		return response.Internal(c, err)
 	}
 
-	if existing.Scope == projectmodel.ScopeOrg && in.Scope == projectmodel.ScopeRepo {
-		active, err := h.Runtime.Store.Project.ConcurrentRunnerCount(c.UserContext(), existing.ID)
-		if err != nil {
-			return response.Internal(c, err)
-		}
-
-		if active > 0 {
-			return response.BadRequest(c,
-				fmt.Sprintf("project has %d active org-routed jobs, wait for them to finish before switching to repo scope", active))
-		}
+	if reason != "" {
+		return response.BadRequest(c, reason)
 	}
 
 	p := &projectmodel.Project{
@@ -188,6 +170,39 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	return response.Success(c, p)
 }
 
+// ScopeChangeBlocked says why the project cannot take another scope or
+// org now, or returns "". Bound repos would lose their routing. Queued
+// and running work would get runners from the new scope.
+func ScopeChangeBlocked(ctx context.Context, rt *env.Runtime, existing *projectmodel.Project, scope, orgName string) (string, error) {
+	from := cmp.Or(existing.Scope, projectmodel.ScopeRepo)
+	if from == scope && strings.EqualFold(existing.OrgName, orgName) {
+		return "", nil
+	}
+
+	if scope == projectmodel.ScopeOrg {
+		repos, err := rt.Store.Repo.ListByProject(ctx, existing.ID)
+		if err != nil {
+			return "", err
+		}
+
+		if len(repos) > 0 {
+			return fmt.Sprintf("project has %d bound repos, unbind them before switching to org scope", len(repos)), nil
+		}
+	}
+
+	jobs, instances, err := rt.Store.Project.ActiveCount(ctx, existing.ID)
+	if err != nil {
+		return "", err
+	}
+
+	if jobs > 0 || instances > 0 {
+		return fmt.Sprintf("project has %d queued or active jobs and %d running instances, wait for them to finish before changing the scope or the org",
+			jobs, instances), nil
+	}
+
+	return "", nil
+}
+
 // rematerializePools bumps every pool's LT version to pick up the
 // project's new tag shape. Returns the count of successful bumps.
 // Per-pool failures are logged but never propagated - the project
@@ -207,7 +222,7 @@ func (h *Handler) rematerializePools(ctx context.Context, p *projectmodel.Projec
 
 	var done int
 	for _, pl := range pools {
-		if err := h.rematerializeOne(ctx, pl, p); err != nil {
+		if err := pool.Rematerialize(ctx, h.Runtime, pl.ID); err != nil {
 			slog.Error("project: pool rematerialize failed",
 				"project_id", p.ID, "pool_id", pl.ID, "pool_name", pl.Name, "err", err)
 			continue
@@ -217,25 +232,6 @@ func (h *Handler) rematerializePools(ctx context.Context, p *projectmodel.Projec
 	}
 
 	return done
-}
-
-func (h *Handler) rematerializeOne(ctx context.Context, pl *poolmodel.Pool, p *projectmodel.Project) error {
-	runnerVersion := pl.RunnerVersion
-	if h.Runtime.RunnerVersion != nil {
-		runnerVersion = h.Runtime.RunnerVersion.Resolve(pl.RunnerVersion)
-	}
-
-	bootstrapToken, _ := h.Runtime.BootstrapAPIToken.Load().(string)
-	if err := ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, pl, p.Name, p.Tags,
-		h.Runtime.Config.Server.PublicURL, runnerVersion, bootstrapToken); err != nil {
-		return fmt.Errorf("ec2lt: %w", err)
-	}
-
-	if err := h.Runtime.Store.Pool.Put(ctx, pl); err != nil {
-		return fmt.Errorf("pool put: %w", err)
-	}
-
-	return nil
 }
 
 func (h *Handler) Get(c *fiber.Ctx) error {

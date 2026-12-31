@@ -10,10 +10,11 @@ import (
 	"log/slog"
 	"time"
 
+	"uuid"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"uuid"
 
 	"github.com/yousysadmin/pacer/internal/core/ec2lt"
 	"github.com/yousysadmin/pacer/internal/models/audit"
@@ -64,6 +65,15 @@ func (r *Reaper) killLeftover(ctx context.Context, c ec2API, i *instance.Instanc
 	slog.Warn("reaper: instance outlived its reported end, terminating",
 		"instance_id", i.ID, "job_id", i.JobID, "overdue", overdue.String())
 
+	return r.terminateHost(ctx, c, i, now, map[string]any{
+		"job_id":          i.JobID,
+		"reason":          "still running after its reported end",
+		"overdue_seconds": int(overdue.Seconds()),
+	})
+}
+
+// terminateHost ends a host that has no job left and records it.
+func (r *Reaper) terminateHost(ctx context.Context, c ec2API, i *instance.Instance, now time.Time, detail map[string]any) error {
 	r.deleteGitHubRunner(ctx, i)
 	if _, err := c.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
 		InstanceIds: []string{i.ID},
@@ -71,7 +81,7 @@ func (r *Reaper) killLeftover(ctx context.Context, c ec2API, i *instance.Instanc
 		return fmt.Errorf("terminate %s: %w", i.ID, err)
 	}
 
-	// The host was billed until now, not until its reported end.
+	// The host was billed until now, whatever end it reported.
 	if err := r.Runtime.Store.Instance.UpdateState(ctx, i.ID, instance.StateReaped, now); err != nil {
 		return err
 	}
@@ -85,11 +95,7 @@ func (r *Reaper) killLeftover(ctx context.Context, c ec2API, i *instance.Instanc
 		Action:     audit.ActionInstanceReaped,
 		TargetType: "instance",
 		TargetID:   i.ID,
-		Detail: audit.Detail(map[string]any{
-			"job_id":          i.JobID,
-			"reason":          "still running after its reported end",
-			"overdue_seconds": int(overdue.Seconds()),
-		}),
+		Detail:     audit.Detail(detail),
 		OccurredAt: now,
 	}); err != nil {
 		slog.Warn("reaper: audit write failed", "instance_id", i.ID, "err", err)

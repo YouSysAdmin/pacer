@@ -45,3 +45,10 @@ func TestRedirectToHTTPS_NoAllowlistEchoesHost(t *testing.T) {
 		t.Fatalf("location %q", loc)
 	}
 }
+
+func TestChallengeServer_CutsOffSlowClients(t *testing.T) {
+	s := challengeServer(":0", http.NotFoundHandler())
+	if s.ReadHeaderTimeout <= 0 || s.ReadTimeout <= 0 || s.WriteTimeout <= 0 || s.IdleTimeout <= 0 {
+		t.Fatalf("missing timeout: %+v", s)
+	}
+}

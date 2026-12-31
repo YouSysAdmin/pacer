@@ -17,8 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"uuid"
+
+	"github.com/gofiber/fiber/v2"
 
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/ghapp"
@@ -149,8 +150,10 @@ type workflowJobPayload struct {
 		RunnerName string `json:"runner_name"`
 	} `json:"workflow_job"`
 	Repository struct {
+		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
 		Owner    struct {
+			ID    int64  `json:"id"`
 			Login string `json:"login"`
 			Type  string `json:"type"` // "User" | "Organization"
 		} `json:"owner"`
@@ -206,6 +209,26 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 	// repo-scoped projects coexist with an org project that catches
 	// every other repo in the same org.
 	proj, err := h.routeProject(ctx, p)
+	if mismatch, ok := errors.AsType[*identityError](err); ok {
+		slog.Warn("webhook drop: name now belongs to another GitHub id",
+			"kind", mismatch.kind, "name", mismatch.name, "want", mismatch.want, "got", mismatch.got, "delivery", delivery)
+		_ = h.Runtime.Store.Audit.Put(ctx, &audit.Entry{
+			ID:         uuid.New().String(),
+			Action:     audit.ActionJobIdentityMismatch,
+			TargetType: mismatch.kind,
+			TargetID:   mismatch.name,
+			Detail: audit.Detail(map[string]any{
+				"expected_id": mismatch.want,
+				"actual_id":   mismatch.got,
+				"gh_job_id":   p.WorkflowJob.ID,
+			}),
+			ClientIP:   c.IP(),
+			OccurredAt: time.Now().UTC(),
+		})
+
+		return response.Success(c, fiber.Map{"status": "ignored", "reason": mismatch.Error()})
+	}
+
 	if err != nil {
 		return response.Internal(c, err)
 	}
@@ -378,6 +401,17 @@ func (h *Handler) noLongerQueued(ctx context.Context, p *workflowJobPayload) boo
 	return gh.Status == "in_progress" || gh.Status == "completed"
 }
 
+// identityError says that a bound name now belongs to another GitHub
+// repository or organization than the one it was bound for.
+type identityError struct {
+	kind, name string
+	want, got  int64
+}
+
+func (e *identityError) Error() string {
+	return fmt.Sprintf("%s %s has another GitHub id than the bound one", e.kind, e.name)
+}
+
 // routeProject resolves which project owns this workflow_job. Returns
 // (project, nil) on success, (nil, nil) when no project owns this
 // repo or its org, or (nil, err) on a store-level failure. Lookup
@@ -387,6 +421,10 @@ func (h *Handler) noLongerQueued(ctx context.Context, p *workflowJobPayload) boo
 //     ProjectID wins (most specific, supports running repo-scoped and
 //     org-scoped projects in the same org).
 //  2. Org-scoped project for repository.owner.login.
+//
+// GitHub lets anybody take a released name, so the first event pins the
+// numeric id and later events must carry the same one. Otherwise the
+// result is an *identityError.
 func (h *Handler) routeProject(ctx context.Context, p *workflowJobPayload) (*projectmodel.Project, error) {
 	r, err := h.Runtime.Store.Repo.Get(ctx, p.Repository.FullName)
 	if err != nil {
@@ -399,6 +437,16 @@ func (h *Handler) routeProject(ctx context.Context, p *workflowJobPayload) (*pro
 			return nil, err
 		}
 
+		if got := p.Repository.ID; got != 0 && proj != nil {
+			if r.GitHubID == 0 {
+				return proj, h.Runtime.Store.Repo.PinGitHubID(ctx, r.FullName, got)
+			}
+
+			if r.GitHubID != got {
+				return nil, &identityError{kind: "repo", name: r.FullName, want: r.GitHubID, got: got}
+			}
+		}
+
 		return proj, nil
 	}
 
@@ -406,7 +454,22 @@ func (h *Handler) routeProject(ctx context.Context, p *workflowJobPayload) (*pro
 		return nil, nil
 	}
 
-	return h.Runtime.Store.Project.GetByOrgName(ctx, p.Repository.Owner.Login)
+	proj, err := h.Runtime.Store.Project.GetByOrgName(ctx, p.Repository.Owner.Login)
+	if err != nil || proj == nil {
+		return nil, err
+	}
+
+	if got := p.Repository.Owner.ID; got != 0 {
+		if proj.OrgGitHubID == 0 {
+			return proj, h.Runtime.Store.Project.PinOrgGitHubID(ctx, proj.ID, got)
+		}
+
+		if proj.OrgGitHubID != got {
+			return nil, &identityError{kind: "org", name: proj.OrgName, want: proj.OrgGitHubID, got: got}
+		}
+	}
+
+	return proj, nil
 }
 
 // runnerNamePrefix is what runner/endpoint.go::Register mints runner
@@ -452,6 +515,21 @@ func (h *Handler) reconcileRunner(ctx context.Context, j *job.Job, p *workflowJo
 	}
 
 	if instID == j.RunnerInstanceID {
+		return
+	}
+
+	// Anybody who can register a runner picks its name.
+	inst, err := h.Runtime.Store.Instance.Get(ctx, instID)
+	if err != nil {
+		slog.Warn("webhook: runner lookup failed", "job_id", j.ID, "instance_id", instID, "err", err)
+
+		return
+	}
+
+	if inst == nil || inst.PoolID != j.PoolID {
+		slog.Warn("webhook: runner name does not match an instance of the job's pool",
+			"job_id", j.ID, "runner", name, "gh_job_id", p.WorkflowJob.ID)
+
 		return
 	}
 

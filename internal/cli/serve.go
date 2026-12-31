@@ -187,8 +187,14 @@ func runServe(cmd *cobra.Command, args []string) error {
 		awspreflight.LogResults(log, results)
 	}
 
-	// Auth bootstrap: when local login is enabled and there's no
-	// user yet, create it. Subsequent starts skip this.
+	if rt.OIDC != nil {
+		if err := rt.Store.User.SettleOIDCLinks(context.Background(), rt.OIDC.Issuer()); err != nil {
+			return fmt.Errorf("oidc links: %w", err)
+		}
+	}
+
+	// Auth bootstrap: when local login is enabled and nobody has a
+	// password, set one up. Subsequent starts skip this.
 	if !cfg.Auth.Disabled && cfg.Auth.Local.Enabled {
 		if err := bootstrapUser(context.Background(), rt); err != nil {
 			return fmt.Errorf("auth bootstrap: %w", err)

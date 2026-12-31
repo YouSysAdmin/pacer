@@ -20,10 +20,10 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/yousysadmin/pacer/internal/core/auditing"
-	"github.com/yousysadmin/pacer/internal/core/ec2lt"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/response"
 	"github.com/yousysadmin/pacer/internal/core/validation"
+	"github.com/yousysadmin/pacer/internal/domain/pool"
 	"github.com/yousysadmin/pacer/internal/models/audit"
 	settingsmodel "github.com/yousysadmin/pacer/internal/models/settings"
 )
@@ -138,32 +138,9 @@ func (h *Handler) rematerializeAllPools(ctx context.Context) (int, []string) {
 		failed []string
 	)
 	for _, p := range pools {
-		proj, err := h.Runtime.Store.Project.Get(ctx, p.ProjectID)
-		if err != nil || proj == nil {
+		if err := pool.Rematerialize(ctx, h.Runtime, p.ID); err != nil {
 			failed = append(failed, p.Name)
-			slog.Warn("settings: pool's project missing during rematerialize",
-				"pool", p.Name, "project_id", p.ProjectID)
-			continue
-		}
-
-		runnerVersion := p.RunnerVersion
-		if h.Runtime.RunnerVersion != nil {
-			runnerVersion = h.Runtime.RunnerVersion.Resolve(p.RunnerVersion)
-		}
-
-		bootstrapToken, _ := h.Runtime.BootstrapAPIToken.Load().(string)
-		if err := ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, p, proj.Name, proj.Tags,
-			h.Runtime.Config.Server.PublicURL, runnerVersion, bootstrapToken); err != nil {
-			failed = append(failed, p.Name)
-			slog.Warn("settings: pool rematerialize failed",
-				"pool", p.Name, "err", err)
-			continue
-		}
-
-		if err := h.Runtime.Store.Pool.Put(ctx, p); err != nil {
-			failed = append(failed, p.Name)
-			slog.Warn("settings: pool put after rematerialize failed",
-				"pool", p.Name, "err", err)
+			slog.Warn("settings: pool rematerialize failed", "pool", p.Name, "err", err)
 			continue
 		}
 
@@ -348,6 +325,7 @@ func (h *Handler) PutRetention(c *fiber.Ctx) error {
 		}
 	}
 
+	old := h.retentionStatus(ctx)
 	for _, f := range fields {
 		if err := h.putRetentionField(ctx, f.name, f.key, f.val, f.lo, f.hi); err != nil {
 			return response.Internal(c, err)
@@ -357,9 +335,12 @@ func (h *Handler) PutRetention(c *fiber.Ctx) error {
 	st := h.retentionStatus(ctx)
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionRetentionUpdated, "settings", "retention",
 		audit.Detail(map[string]any{
-			"audit_days":   st.AuditDays,
-			"webhook_days": st.WebhookDays,
-			"job_log_days": st.JobLogDays,
+			"audit_days":       st.AuditDays,
+			"webhook_days":     st.WebhookDays,
+			"job_log_days":     st.JobLogDays,
+			"old_audit_days":   old.AuditDays,
+			"old_webhook_days": old.WebhookDays,
+			"old_job_log_days": old.JobLogDays,
 		}))
 
 	return response.Success(c, st)

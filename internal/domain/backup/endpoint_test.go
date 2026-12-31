@@ -19,6 +19,7 @@ import (
 
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/domain/backup"
+	"github.com/yousysadmin/pacer/internal/models/audit"
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
 	"github.com/yousysadmin/pacer/internal/testutil/runtimeutil"
 )
@@ -430,5 +431,59 @@ func TestBackup_CarriesSpotFallback(t *testing.T) {
 		if !regexp.MustCompile(`"spot_fallback":\s*true`).Match(out) {
 			t.Fatalf("export lost spot_fallback: %s", out)
 		}
+	}
+}
+
+func TestImport_AuditsEveryObject(t *testing.T) {
+	app, rt := newApp(t)
+	body := validBackup(map[string]any{
+		"name": "demo", "pools": []map[string]any{validPool()}, "repos": []map[string]any{{"full_name": "octocat/hello"}},
+	})
+	for range 2 {
+		if r := decodeImport(t, postJSON(t, app, "/api/backup/import", body)); len(r.Errors) != 0 {
+			t.Fatalf("errors: %v", r.Errors)
+		}
+	}
+
+	for action, want := range map[string]int{
+		audit.ActionProjectCreated: 1, audit.ActionProjectUpdated: 1,
+		audit.ActionPoolCreated: 1, audit.ActionPoolUpdated: 1, audit.ActionRepoBound: 2,
+	} {
+		entries, _ := rt.Store.Audit.List(t.Context(), audit.ListFilter{Action: action})
+		if len(entries) != want || !strings.Contains(entries[0].Detail, `"source":"import"`) {
+			t.Errorf("%s: %+v", action, entries)
+		}
+	}
+}
+
+func TestImport_KeepsTheGuardsOfTheForms(t *testing.T) {
+	app, rt := newApp(t)
+	for _, id := range []string{"a", "b"} {
+		if err := rt.Store.Project.Put(t.Context(), &projectmodel.Project{ID: id, Name: id, Scope: projectmodel.ScopeRepo}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, q := range []string{
+		`INSERT INTO repos (full_name, project_id) VALUES ('octo/r', 'a')`,
+		`INSERT INTO jobs (id, gh_job_id, gh_run_id, repo_full_name, project_id, installation_id, status, payload) VALUES ('j', 1, 1, 'octo/r', 'a', 1, 'queued', '{}')`,
+	} {
+		if _, err := rt.DB.DB().ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r := decodeImport(t, postJSON(t, app, "/api/backup/import", validBackup(
+		map[string]any{"name": "a", "scope": "org", "org_name": "octo"},
+		map[string]any{"name": "b", "repos": []map[string]any{{"full_name": "octo/r"}}},
+	)))
+	if len(r.Errors) != 2 || r.Projects.Updated != 1 || r.Repos.Updated != 0 {
+		t.Fatalf("result: %+v", r)
+	}
+
+	p, _ := rt.Store.Project.Get(t.Context(), "a")
+	rp, _ := rt.Store.Repo.Get(t.Context(), "octo/r")
+	if p.Scope != projectmodel.ScopeRepo || rp.ProjectID != "a" {
+		t.Fatalf("scope=%s repo in %s", p.Scope, rp.ProjectID)
 	}
 }

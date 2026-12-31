@@ -94,12 +94,23 @@ func (s *Store) Count(ctx context.Context, f auditmodel.ListFilter) (int, error)
 	return n, nil
 }
 
+// protectedAge is how long the records about the log itself survive
+// any prune. They show who removed the rest.
+const protectedAge = 365 * 24 * time.Hour
+
+// DeleteOlderThan removes entries older than cutoff, except recent
+// records of prunes and retention changes.
 func (s *Store) DeleteOlderThan(ctx context.Context, cutoff time.Time) (int, error) {
 	cutoff = dbutil.UTC(cutoff)
+	protected := time.Now().UTC().Add(-protectedAge)
 	// occurred_at is written in the driver's UTC text format. The
 	// comparison is textual, so normalize the cutoff instead of
 	// trusting every caller to pass UTC.
-	res, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE occurred_at < ?`, cutoff.UTC())
+	res, err := s.db.ExecContext(ctx, `
+        DELETE FROM audit_log
+        WHERE occurred_at < ?
+          AND (action NOT IN (?, ?) OR occurred_at < ?)`,
+		cutoff, auditmodel.ActionAuditPruned, auditmodel.ActionRetentionUpdated, protected)
 	if err != nil {
 		return 0, err
 	}

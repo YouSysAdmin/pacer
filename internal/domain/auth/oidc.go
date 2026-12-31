@@ -5,13 +5,15 @@
 package auth
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"uuid"
+
+	"github.com/gofiber/fiber/v2"
 
 	"github.com/yousysadmin/pacer/internal/core/authenticator"
 	"github.com/yousysadmin/pacer/internal/core/env"
@@ -93,6 +95,12 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 	}
 
 	u, err := h.findOrCreateOIDCUser(c, claims)
+	if errors.Is(err, errLinkedElsewhere) {
+		h.auditOIDCDenied(c, claims, err.Error())
+
+		return redirectLogin(c, "sso_access_denied")
+	}
+
 	if err != nil {
 		h.auditOIDCFailed(c, claims.Email, "user provisioning: "+err.Error())
 
@@ -137,14 +145,17 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 	return c.Redirect("/", fiber.StatusFound)
 }
 
+var errLinkedElsewhere = errors.New("the email belongs to an account linked to another identity of this IdP")
+
 // findOrCreateOIDCUser maps the IdP claims to a local users row.
-// Lookup precedence: oidc_subject (most stable, survives email
+// Lookup precedence: issuer + subject (most stable, survives email
 // changes at the IdP) -> email (links a pre-existing local user to
 // this IdP identity on first SSO sign-in) -> create new.
 func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*usermodel.User, error) {
 	email := strings.ToLower(strings.TrimSpace(claims.Email))
+	issuer := h.Runtime.OIDC.Issuer()
 
-	u, err := h.Runtime.Store.User.GetByOIDCSubject(c.UserContext(), claims.Subject)
+	u, err := h.Runtime.Store.User.GetByOIDCSubject(c.UserContext(), issuer, claims.Subject)
 	if err != nil {
 		return nil, err
 	}
@@ -168,10 +179,27 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 		}
 
 		if existing != nil {
-			existing.OIDCSubject = claims.Subject
-			if err := h.Runtime.Store.User.Put(c.UserContext(), existing); err != nil {
+			// IdPs hand a freed address to the next person, who must not
+			// get the account with it. Another issuer means the operator
+			// moved to a new IdP.
+			if existing.OIDCSubject != "" && existing.OIDCIssuer == issuer {
+				return nil, errLinkedElsewhere
+			}
+
+			linked, err := h.Runtime.Store.User.LinkOIDC(c.UserContext(), existing.ID, issuer, claims.Subject)
+			if err != nil {
 				return nil, err
 			}
+
+			if !linked {
+				existing.Disabled = true
+
+				return existing, nil
+			}
+
+			existing.OIDCIssuer = issuer
+			existing.OIDCSubject = claims.Subject
+			existing.PasswordHash = ""
 
 			_ = h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 				ID:          uuid.New().String(),
@@ -211,6 +239,7 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 	fresh := &usermodel.User{
 		ID:          uuid.New().String(),
 		Email:       email,
+		OIDCIssuer:  issuer,
 		OIDCSubject: claims.Subject,
 		Role:        role,
 		CreatedAt:   time.Now().UTC(),

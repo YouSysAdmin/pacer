@@ -29,6 +29,7 @@ type User struct {
 	ID             string     `json:"id"`
 	Email          string     `json:"email"`
 	PasswordHash   string     `json:"-"` // empty for OIDC-only users
+	OIDCIssuer     string     `json:"-"` // IdP the subject belongs to
 	OIDCSubject    string     `json:"-"` // IdP `sub` claim. Empty for local-only users
 	Role           Role       `json:"role"`
 	SuperUser      bool       `json:"super_user"`

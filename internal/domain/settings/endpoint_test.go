@@ -308,3 +308,15 @@ func TestRetention_RejectsWholeBodyBeforeWriting(t *testing.T) {
 		t.Fatalf("audit_days was applied despite the rejected body: %d", got.AuditDays)
 	}
 }
+
+func TestPutRetention_AuditsTheOldValues(t *testing.T) {
+	app, rt := newApp(t, 90, 7)
+	if resp, body := putJSON(t, app, "/api/settings/retention", map[string]any{"audit_days": 1}); resp.StatusCode != 200 {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+
+	entries, _ := rt.Store.Audit.List(t.Context(), auditmodel.ListFilter{Action: auditmodel.ActionRetentionUpdated})
+	if len(entries) != 1 || !strings.Contains(entries[0].Detail, `"old_audit_days":90`) || !strings.Contains(entries[0].Detail, `"audit_days":1`) {
+		t.Fatalf("audit: %+v", entries)
+	}
+}

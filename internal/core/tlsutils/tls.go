@@ -66,6 +66,7 @@ func AutoTLS(ac ACME) *tls.Config {
 		m.HostPolicy = autocert.HostWhitelist(ac.Hosts...)
 	}
 
+	srv := challengeServer(addr, m.HTTPHandler(redirectToHTTPS(ac.Hosts)))
 	go func() {
 		// HTTPHandler(fallback) serves /.well-known/acme-challenge/*
 		// from the autocert cache and forwards everything else to
@@ -73,11 +74,6 @@ func AutoTLS(ac ACME) *tls.Config {
 		// Supplying our own handler 308-redirects every method to
 		// HTTPS so a misdirected POST doesn't get a confusing 405.
 		// 308 (vs 301) preserves the request method on retry.
-		srv := &http.Server{
-			Addr:              addr,
-			Handler:           m.HTTPHandler(redirectToHTTPS(ac.Hosts)),
-			ReadHeaderTimeout: 10 * time.Second,
-		}
 		slog.Info("ACME HTTP challenge listener", "addr", addr, "hosts", ac.Hosts)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			// Don't kill the whole process - the operator notices the
@@ -88,6 +84,19 @@ func AutoTLS(ac ACME) *tls.Config {
 	}()
 
 	return &tls.Config{GetCertificate: m.GetCertificate, MinVersion: tls.VersionTLS12}
+}
+
+// challengeServer is the plain HTTP listener. It only answers small
+// challenge and redirect requests, so slow clients are cut off early.
+func challengeServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       time.Minute,
+	}
 }
 
 // redirectToHTTPS returns the fallback handler behind autocert's

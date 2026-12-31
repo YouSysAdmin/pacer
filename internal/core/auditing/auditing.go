@@ -22,10 +22,13 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"uuid"
 
+	"github.com/gofiber/fiber/v2"
+
+	"github.com/yousysadmin/pacer/internal/core/authenticator"
 	"github.com/yousysadmin/pacer/internal/models/audit"
+	"github.com/yousysadmin/pacer/internal/models/user"
 )
 
 // Store is the subset of audit-store behavior this package needs.
@@ -38,30 +41,43 @@ type Store interface {
 // Put writes a single entry to the audit store. Errors are logged
 // (warn level) but never returned - see package doc.
 func Put(ctx context.Context, s Store, clientIP, action, targetType, targetID, detail string) {
-	err := s.Put(ctx, &audit.Entry{
-		ID:         uuid.New().String(),
+	put(ctx, s, &audit.Entry{
 		Action:     action,
 		TargetType: targetType,
 		TargetID:   targetID,
 		Detail:     detail,
 		ClientIP:   clientIP,
-		OccurredAt: time.Now().UTC(),
 	})
-	if err != nil {
+}
+
+// PutCtx is Put for a request: it takes the context, the client IP and
+// the signed-in user from the *fiber.Ctx. With auth.disabled there is
+// no user and the entry has no actor.
+func PutCtx(c *fiber.Ctx, s Store, action, targetType, targetID, detail string) {
+	e := &audit.Entry{
+		Action:     action,
+		TargetType: targetType,
+		TargetID:   targetID,
+		Detail:     detail,
+		ClientIP:   c.IP(),
+	}
+	if u, ok := c.Locals(authenticator.UserLocalKey).(*user.User); ok && u != nil {
+		e.ActorEmail = u.Email
+		e.ActorUserID = u.ID
+	}
+
+	put(c.UserContext(), s, e)
+}
+
+func put(ctx context.Context, s Store, e *audit.Entry) {
+	e.ID = uuid.New().String()
+	e.OccurredAt = time.Now().UTC()
+	if err := s.Put(ctx, e); err != nil {
 		slog.Warn("audit put failed",
-			"action", action,
-			"target_type", targetType,
-			"target_id", targetID,
+			"action", e.Action,
+			"target_type", e.TargetType,
+			"target_id", e.TargetID,
 			"err", err,
 		)
 	}
-}
-
-// PutCtx is the Fiber-flavored convenience wrapper: pulls request
-// context + client IP from the *fiber.Ctx so handlers don't have to
-// thread them through. The vast majority of production call sites
-// use this form. The bare Put exists for tests and any non-Fiber
-// caller (e.g. orchestrator background goroutines).
-func PutCtx(c *fiber.Ctx, s Store, action, targetType, targetID, detail string) {
-	Put(c.UserContext(), s, c.IP(), action, targetType, targetID, detail)
 }

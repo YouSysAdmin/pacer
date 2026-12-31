@@ -15,6 +15,8 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"os"
+	"strings"
 
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
@@ -31,7 +33,14 @@ type SQLite struct {
 // Open opens (or creates) the database at path, sets pragmas, runs
 // pending goose migrations, and returns the handle.
 // Migrations are embedded into the binary at compile time via the migrations package.
+//
+// The file holds password hashes and live tokens, so only its owner may
+// read it.
 func Open(path string) (*SQLite, error) {
+	if err := restrictFile(path); err != nil {
+		return nil, fmt.Errorf("prepare sqlite file %q: %w", path, err)
+	}
+
 	dsn := fmt.Sprintf(
 		"%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)&_pragma=synchronous(NORMAL)",
 		path,
@@ -65,6 +74,38 @@ func Open(path string) (*SQLite, error) {
 	slog.Info("sqlite open", "path", path)
 
 	return &SQLite{db: db, path: path}, nil
+}
+
+// restrictFile creates the database file with mode 0600 and takes the
+// group and other bits off existing files. SQLite gives new WAL and SHM
+// files the mode of the main one.
+func restrictFile(path string) error {
+	if path == "" || strings.Contains(path, ":memory:") {
+		return nil
+	}
+
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+
+	if err := f.Close(); err != nil {
+		return err
+	}
+
+	for _, name := range []string{path, path + "-wal", path + "-shm"} {
+		st, err := os.Stat(name)
+		if err != nil || st.Mode().Perm()&0o077 == 0 {
+			continue
+		}
+
+		// Fails when another user owns the file, as on some volumes.
+		if err := os.Chmod(name, st.Mode().Perm()&0o700); err != nil {
+			slog.Warn("sqlite: file is readable by other users", "file", name, "err", err)
+		}
+	}
+
+	return nil
 }
 
 func (s *SQLite) Close() error   { return s.db.Close() }

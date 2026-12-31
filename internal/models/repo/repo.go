@@ -20,4 +20,8 @@ type Repo struct {
 	MaxConcurrentRunners *int              `json:"max_concurrent_runners,omitempty"` // nil = inherit project
 	Tags                 map[string]string `json:"tags,omitempty"`
 	CreatedAt            time.Time         `json:"created_at"`
+
+	// GitHubID is the numeric repository id, learned from the first
+	// webhook after the bind. 0 = not seen yet.
+	GitHubID int64 `json:"github_id,omitzero"`
 }

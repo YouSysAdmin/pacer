@@ -6,21 +6,23 @@ package backup
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"uuid"
 
+	"github.com/gofiber/fiber/v2"
+
 	"github.com/yousysadmin/pacer/internal/core/auditing"
-	"github.com/yousysadmin/pacer/internal/core/ec2lt"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/response"
 	"github.com/yousysadmin/pacer/internal/core/validation"
 	pooldomain "github.com/yousysadmin/pacer/internal/domain/pool"
+	projectdomain "github.com/yousysadmin/pacer/internal/domain/project"
+	repodomain "github.com/yousysadmin/pacer/internal/domain/repo"
 	"github.com/yousysadmin/pacer/internal/models/audit"
 	poolmodel "github.com/yousysadmin/pacer/internal/models/pool"
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
@@ -36,6 +38,9 @@ type Handler struct {
 // payloads from a different version so an upgrade can't silently
 // truncate fields the operator doesn't realize are gone.
 const formatVersion = 1
+
+// importSource marks audit entries written by an import.
+const importSource = "import"
 
 // snapshot is the on-the-wire JSON document. Pools and repos nest
 // under their project so the relationship is preserved without
@@ -257,11 +262,10 @@ func (h *Handler) Import(c *fiber.Ctx) error {
 		return response.BadRequest(c, fmt.Sprintf("unsupported backup version %d (this server expects %d)", snap.Version, formatVersion))
 	}
 
-	ctx := c.UserContext()
 	var result importResult
 	for i := range snap.Projects {
 		bp := &snap.Projects[i]
-		h.applyProject(ctx, bp, &result)
+		h.applyProject(c, bp, &result)
 	}
 
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionConfigImported, "config", "", audit.Detail(map[string]any{
@@ -282,7 +286,9 @@ func (h *Handler) Import(c *fiber.Ctx) error {
 // short-circuits to the next sibling - never to a sibling project,
 // since a partial pool list under one project is preferable to
 // abandoning the rest of the import.
-func (h *Handler) applyProject(ctx context.Context, bp *project, result *importResult) {
+func (h *Handler) applyProject(c *fiber.Ctx, bp *project, result *importResult) {
+	ctx := c.UserContext()
+
 	// Mirror the CRUD endpoint's validate pass so an imported row
 	// can't bypass rules like gha_safe / no_slash_or_space / scope
 	// enum. Normalize first so default-coerced fields (e.g. empty
@@ -313,43 +319,56 @@ func (h *Handler) applyProject(ctx context.Context, bp *project, result *importR
 		return
 	}
 
-	pmodel := projectModelFor(existing, bp)
-	if existing == nil {
-		result.Projects.Created++
-	} else {
-		result.Projects.Updated++
+	action := audit.ActionProjectCreated
+	if existing != nil {
+		action = audit.ActionProjectUpdated
+		reason, err := projectdomain.ScopeChangeBlocked(ctx, h.Runtime, existing, bp.Scope, bp.OrgName)
+		if err == nil && reason != "" {
+			err = errors.New(reason)
+		}
+
+		if err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("project %s: %v", bp.Name, err))
+
+			return
+		}
 	}
 
+	pmodel := projectModelFor(existing, bp)
 	if err := h.Runtime.Store.Project.Put(ctx, pmodel); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s: %v", bp.Name, err))
 
 		return
 	}
 
-	existingPools, err := h.Runtime.Store.Pool.ListByProject(ctx, pmodel.ID)
-	if err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("project %s: list pools: %v", bp.Name, err))
-
-		return
+	if existing == nil {
+		result.Projects.Created++
+	} else {
+		result.Projects.Updated++
 	}
 
-	poolByName := make(map[string]*poolmodel.Pool, len(existingPools))
-	for _, pl := range existingPools {
-		poolByName[pl.Name] = pl
-	}
+	auditing.PutCtx(c, h.Runtime.Store.Audit, action, "project", pmodel.ID, audit.Detail(map[string]any{
+		"name":     pmodel.Name,
+		"scope":    pmodel.Scope,
+		"org_name": pmodel.OrgName,
+		"disabled": pmodel.Disabled,
+		"source":   importSource,
+	}))
 
 	for j := range bp.Pools {
 		ip := &bp.Pools[j]
-		h.applyPool(ctx, pmodel, ip, poolByName, result)
+		h.applyPool(c, pmodel, ip, result)
 	}
 
 	for j := range bp.Repos {
 		ir := &bp.Repos[j]
-		h.applyRepo(ctx, pmodel, ir, result)
+		h.applyRepo(c, pmodel, ir, result)
 	}
 }
 
-func (h *Handler) applyPool(ctx context.Context, pmodel *projectmodel.Project, ip *pool, poolByName map[string]*poolmodel.Pool, result *importResult) {
+func (h *Handler) applyPool(c *fiber.Ctx, pmodel *projectmodel.Project, ip *pool, result *importResult) {
+	ctx := c.UserContext()
+
 	if err := validation.NormalizeAndValidate(ip); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %q: %s", pmodel.Name, ip.Name, validation.Summary(validation.Humanize(err))))
 
@@ -362,36 +381,39 @@ func (h *Handler) applyPool(ctx context.Context, pmodel *projectmodel.Project, i
 	// the raw operator input is still rejected on charset / reserved
 	// grounds.
 	ip.ExtraLabels = sanitizeAndDedupeLabels(ip.ExtraLabels)
-	existing := poolByName[ip.Name]
-	plmodel := poolModelFor(existing, pmodel.ID, ip)
-	if existing == nil {
-		result.Pools.Created++
-	} else {
-		result.Pools.Updated++
+
+	h.Runtime.PoolMu.Lock()
+	defer h.Runtime.PoolMu.Unlock()
+
+	siblings, err := h.Runtime.Store.Pool.ListByProject(ctx, pmodel.ID)
+	if err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("project %s: list pools: %v", pmodel.Name, err))
+
+		return
 	}
 
-	if err := h.materializeLT(ctx, plmodel, pmodel.Name, pmodel.Tags); err != nil {
+	var existing, before *poolmodel.Pool
+	for _, s := range siblings {
+		if s.Name == ip.Name {
+			existing = s
+			before = new(*s)
+		}
+	}
+
+	plmodel := poolModelFor(existing, pmodel.ID, ip)
+	if err := pooldomain.Materialize(ctx, h.Runtime, plmodel, pmodel.Name, pmodel.Tags); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %s: ec2lt: %v", pmodel.Name, ip.Name, err))
 
 		return
 	}
 
-	// Mirror pool/endpoint.go::ensureSingleDefault: the partial unique
-	// index on (project_id) WHERE is_default=1 rejects a second default,
-	// so flip the live sibling first. Otherwise Put fails after the LT
-	// was already created and the version is burned.
+	// The index that allows one default per project would reject the Put
+	// after the launch template version was already spent.
 	if plmodel.IsDefault {
-		for name, sib := range poolByName {
-			if name == ip.Name || !sib.IsDefault {
-				continue
-			}
+		if err := h.Runtime.Store.Pool.ClearDefault(ctx, pmodel.ID, plmodel.ID); err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %s: clear default: %v", pmodel.Name, ip.Name, err))
 
-			sib.IsDefault = false
-			if err := h.Runtime.Store.Pool.Put(ctx, sib); err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %s: clear default on %s: %v", pmodel.Name, ip.Name, name, err))
-
-				return
-			}
+			return
 		}
 	}
 
@@ -401,10 +423,20 @@ func (h *Handler) applyPool(ctx context.Context, pmodel *projectmodel.Project, i
 		return
 	}
 
-	poolByName[ip.Name] = plmodel
+	action := audit.ActionPoolUpdated
+	if before == nil {
+		action = audit.ActionPoolCreated
+		result.Pools.Created++
+	} else {
+		result.Pools.Updated++
+	}
+
+	auditing.PutCtx(c, h.Runtime.Store.Audit, action, "pool", plmodel.ID, pooldomain.AuditDetail(before, plmodel, importSource))
 }
 
-func (h *Handler) applyRepo(ctx context.Context, pmodel *projectmodel.Project, ir *repo, result *importResult) {
+func (h *Handler) applyRepo(c *fiber.Ctx, pmodel *projectmodel.Project, ir *repo, result *importResult) {
+	ctx := c.UserContext()
+
 	if err := validation.NormalizeAndValidate(ir); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s repo %q: %s", pmodel.Name, ir.FullName, validation.Summary(validation.Humanize(err))))
 
@@ -426,6 +458,17 @@ func (h *Handler) applyRepo(ctx context.Context, pmodel *projectmodel.Project, i
 		return
 	}
 
+	reason, err := repodomain.RebindBlocked(ctx, h.Runtime, existing, pmodel.ID)
+	if err == nil && reason != "" {
+		err = errors.New(reason)
+	}
+
+	if err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("repo %s: %v", ir.FullName, err))
+
+		return
+	}
+
 	r := &repomodel.Repo{
 		FullName:             ir.FullName,
 		ProjectID:            pmodel.ID,
@@ -434,14 +477,24 @@ func (h *Handler) applyRepo(ctx context.Context, pmodel *projectmodel.Project, i
 	}
 	if existing != nil {
 		r.CreatedAt = existing.CreatedAt
+	}
+
+	if err := h.Runtime.Store.Repo.Put(ctx, r); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("repo %s: %v", ir.FullName, err))
+
+		return
+	}
+
+	if existing != nil {
 		result.Repos.Updated++
 	} else {
 		result.Repos.Created++
 	}
 
-	if err := h.Runtime.Store.Repo.Put(ctx, r); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("repo %s: %v", ir.FullName, err))
-	}
+	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionRepoBound, "repo", r.FullName, audit.Detail(map[string]any{
+		"project_id": r.ProjectID,
+		"source":     importSource,
+	}))
 }
 
 // sanitizeAndDedupeLabels mirrors pool/endpoint.go::input.finalizeLabels.
@@ -466,33 +519,6 @@ func sanitizeAndDedupeLabels(in []string) []string {
 	}
 
 	return out
-}
-
-// materializeLT mirrors pool.endpoint.materializeLT - kept inline
-// here to avoid an import cycle (pool would have to depend on backup
-// or vice versa) and because the backup path doesn't need any of the
-// surrounding pool-handler conveniences.
-func (h *Handler) materializeLT(ctx context.Context, p *poolmodel.Pool, projectName string, projectTags map[string]string) error {
-	if h.Runtime.EC2 == nil {
-		if p.LaunchTemplateID == "" {
-			p.LaunchTemplateID = "lt-dev-" + uuid.New().String()[:8]
-			p.LaunchTemplateVersion = 1
-		} else {
-			p.LaunchTemplateVersion++
-		}
-
-		return nil
-	}
-
-	runnerVersion := p.RunnerVersion
-	if h.Runtime.RunnerVersion != nil {
-		runnerVersion = h.Runtime.RunnerVersion.Resolve(p.RunnerVersion)
-	}
-
-	bootstrapToken, _ := h.Runtime.BootstrapAPIToken.Load().(string)
-
-	return ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, p, projectName, projectTags,
-		h.Runtime.Config.Server.PublicURL, runnerVersion, bootstrapToken)
 }
 
 func projectFromModel(p *projectmodel.Project) project {

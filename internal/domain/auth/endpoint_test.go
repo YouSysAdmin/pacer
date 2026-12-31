@@ -313,3 +313,28 @@ func TestInfo_OIDCLabelFallsBackToIssuerHost(t *testing.T) {
 		t.Fatalf("oidc_label: got %v, want %q", b["oidc_label"], host)
 	}
 }
+
+func TestLogin_SuccessIsAudited_AndSSOOnlyAccountRefused(t *testing.T) {
+	app, rt := newApp(t, localCfg("https://pacer.example.com"))
+	seedUser(t, rt, "ops@example.com", "correct horse battery", false)
+	if err := rt.Store.User.Put(t.Context(), &usermodel.User{ID: "sso", Email: "sso@example.com", OIDCSubject: "s"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := postLogin(t, app, "sso@example.com", "").StatusCode; got == 200 {
+		t.Fatalf("empty password on an SSO account: %d", got)
+	}
+
+	if got := postLogin(t, app, "sso@example.com", "whatever").StatusCode; got != 401 {
+		t.Fatalf("SSO account: want 401, got %d", got)
+	}
+
+	if got := postLogin(t, app, "ops@example.com", "correct horse battery").StatusCode; got != 200 {
+		t.Fatalf("login: %d", got)
+	}
+
+	entries, _ := rt.Store.Audit.List(t.Context(), auditmodel.ListFilter{Action: auditmodel.ActionLoginOK})
+	if len(entries) != 1 || entries[0].ActorEmail != "ops@example.com" {
+		t.Fatalf("audit: %+v", entries)
+	}
+}

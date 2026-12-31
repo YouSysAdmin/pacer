@@ -5,10 +5,15 @@
 package validation
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/go-playground/validator/v10"
 )
+
+// repoFullName is "<owner>/<name>" as GitHub allows it. Enterprise
+// managed users have an underscore in the owner.
+var repoFullName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$`)
 
 // registerCustom wires pacer-specific validators onto v. Each rule
 // has a short, stable tag name (matches what defaultMessage knows
@@ -77,18 +82,14 @@ func registerCustom(v *validator.Validate) {
 		return !strings.ContainsAny(fl.Field().String(), "/ \t")
 	})
 
-	// repo_full_name verifies "<owner>/<name>" with non-empty halves.
+	// repo_full_name verifies "<owner>/<name>" in GitHub's character
+	// set. The name also travels in URL paths, so "." and ".." are out.
 	// The repo Bind handler splits on '/' downstream. We want the
 	// shape error here so the SPA can highlight the field.
 	_ = v.RegisterValidation("repo_full_name", func(fl validator.FieldLevel) bool {
 		s := fl.Field().String()
-		if strings.Count(s, "/") != 1 || strings.ContainsAny(s, " \t") {
-			return false
-		}
 
-		owner, name, _ := strings.Cut(s, "/")
-
-		return owner != "" && name != ""
+		return repoFullName.MatchString(s) && !strings.HasSuffix(s, "/.") && !strings.HasSuffix(s, "/..")
 	})
 
 	// not_self_hosted rejects strings that sanitize to "self-hosted".

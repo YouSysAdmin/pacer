@@ -125,6 +125,7 @@ func TestTick_CancelledDuringSpawn_RequeuesWithoutAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	bindRepo(t, rt, "o/r", "p")
 	if err := rt.Store.Job.Put(ctx, &job.Job{ID: "j", GHJobID: 1, GHRunID: 1, InstallationID: 1, RepoFullName: "o/r",
 		ProjectID: "p", PoolID: "po", Status: job.StatusQueued, Payload: []byte("{}")}); err != nil {
 		t.Fatal(err)

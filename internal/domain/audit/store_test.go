@@ -410,3 +410,29 @@ func TestAudit_DeleteOlderThan(t *testing.T) {
 		t.Fatalf("after delete: want 3 remaining, got %d", n)
 	}
 }
+
+// A prune must not hide itself or the retention change behind it.
+func TestAudit_DeleteOlderThan_KeepsRecordsAboutTheLog(t *testing.T) {
+	s := NewStore(testutil.OpenTestDB(t))
+	now := time.Now().UTC()
+	for id, e := range map[string]auditmodel.Entry{
+		"prune":     {Action: auditmodel.ActionAuditPruned, OccurredAt: now.Add(-48 * time.Hour)},
+		"retention": {Action: auditmodel.ActionRetentionUpdated, OccurredAt: now.Add(-48 * time.Hour)},
+		"ancient":   {Action: auditmodel.ActionAuditPruned, OccurredAt: now.Add(-400 * 24 * time.Hour)},
+		"other":     {Action: auditmodel.ActionProjectCreated, OccurredAt: now.Add(-48 * time.Hour)},
+	} {
+		e.ID = id
+		if err := s.Put(t.Context(), &e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if n, err := s.DeleteOlderThan(t.Context(), now.Add(-time.Hour)); err != nil || n != 2 {
+		t.Fatalf("deleted %d %v", n, err)
+	}
+
+	left, _ := s.List(t.Context(), auditmodel.ListFilter{})
+	if len(left) != 2 || left[0].ID == "other" || left[1].ID == "other" {
+		t.Fatalf("left: %+v", left)
+	}
+}

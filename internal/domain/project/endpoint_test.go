@@ -214,3 +214,50 @@ func TestProjectUpdate_OrgToRepoBlockedWhileJobsActive(t *testing.T) {
 		t.Fatalf("want 200 after jobs finished, got %d: %s", resp.StatusCode, bodyText(t, resp))
 	}
 }
+
+func TestProjectUpdate_ScopeAndOrgAreFixedWhileInUse(t *testing.T) {
+	const (
+		toOrg    = `{"name":"demo","scope":"org","org_name":"octo"}`
+		otherOrg = `{"name":"demo","scope":"org","org_name":"other"}`
+		rename   = `{"name":"renamed","scope":"org","org_name":"Octo"}`
+	)
+	for name, tc := range map[string]struct {
+		scope, org, body, sql string
+		want                  int
+	}{
+		"queued job, to org":        {"repo", "", toOrg, `UPDATE jobs SET status = 'queued'`, 400},
+		"live instance, to org":     {"repo", "", toOrg, `UPDATE instances SET state = 'running'`, 400},
+		"queued job, other org":     {"org", "octo", otherOrg, `UPDATE jobs SET status = 'queued'`, 400},
+		"queued job, same org name": {"org", "octo", rename, `UPDATE jobs SET status = 'queued'`, 200},
+		"nothing left":              {"repo", "", toOrg, `UPDATE jobs SET status = 'completed'`, 200},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app, rt := newApp(t)
+			app.Put("/api/projects/:id", (&project.Handler{Runtime: rt}).Update)
+			if err := rt.Store.Project.Put(t.Context(), &projectmodel.Project{ID: "p", Name: "demo", Scope: tc.scope, OrgName: tc.org}); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, q := range []string{
+				`INSERT INTO jobs (id, gh_job_id, gh_run_id, repo_full_name, project_id, installation_id, status, payload) VALUES ('j', 1, 1, 'octo/r', 'p', 1, 'completed', '{}')`,
+				`INSERT INTO instances (id, job_id, project_id, state) VALUES ('i', 'j', 'p', 'terminated')`,
+				tc.sql,
+			} {
+				if _, err := rt.DB.DB().ExecContext(t.Context(), q); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			req := httptest.NewRequest("PUT", "/api/projects/p", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if resp.StatusCode != tc.want {
+				t.Fatalf("want %d, got %d: %s", tc.want, resp.StatusCode, bodyText(t, resp))
+			}
+		})
+	}
+}

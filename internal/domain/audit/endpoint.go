@@ -9,14 +9,12 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"uuid"
 
+	"github.com/yousysadmin/pacer/internal/core/auditing"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/response"
 	"github.com/yousysadmin/pacer/internal/core/validation"
-	authdomain "github.com/yousysadmin/pacer/internal/domain/auth"
 	auditmodel "github.com/yousysadmin/pacer/internal/models/audit"
-	usermodel "github.com/yousysadmin/pacer/internal/models/user"
 )
 
 type Handler struct {
@@ -181,39 +179,15 @@ func (h *Handler) Prune(c *fiber.Ctx) error {
 		return response.Internal(c, err)
 	}
 
-	// Audit the prune itself. Hand-written (not via auditing.PutCtx)
-	// because we want to attach actor info - deleting audit rows
-	// is the kind of action where "who did this" matters more than
-	// the average state change.
-	actorEmail, actorID := actorFromLocals(c)
-	_ = h.Runtime.Store.Audit.Put(c.UserContext(), &auditmodel.Entry{
-		ID:          uuid.New().String(),
-		Action:      auditmodel.ActionAuditPruned,
-		ActorEmail:  actorEmail,
-		ActorUserID: actorID,
-		ClientIP:    c.IP(),
-		Detail: auditmodel.Detail(map[string]any{
-			"older_than_days": in.OlderThanDays,
-			"cutoff":          cutoff.Format(time.RFC3339),
-			"deleted":         deleted,
-		}),
-		OccurredAt: time.Now().UTC(),
-	})
+	auditing.PutCtx(c, h.Runtime.Store.Audit, auditmodel.ActionAuditPruned, "", "", auditmodel.Detail(map[string]any{
+		"older_than_days": in.OlderThanDays,
+		"cutoff":          cutoff.Format(time.RFC3339),
+		"deleted":         deleted,
+	}))
 
 	return response.Success(c, pruneResponse{
 		Deleted:       deleted,
 		Cutoff:        cutoff,
 		OlderThanDays: in.OlderThanDays,
 	})
-}
-
-// actorFromLocals reads the auth-middleware-populated user. Returns
-// empty strings when auth.disabled=true (no user attached) - the
-// audit row still lands with action + ip, just without attribution.
-func actorFromLocals(c *fiber.Ctx) (email, userID string) {
-	if u, ok := c.Locals(authdomain.UserLocalKey).(*usermodel.User); ok && u != nil {
-		return u.Email, u.ID
-	}
-
-	return "", ""
 }

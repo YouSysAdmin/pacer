@@ -51,8 +51,13 @@ const (
 	ActionJobCompleted      = "job.completed"
 	ActionJobFailed         = "job.failed"
 	ActionJobNoPoolMatch    = "job.no_pool_match"
+	ActionJobCancelled      = "job.cancelled"
 	ActionJobSpawnRetry     = "job.spawn_retry"
 	ActionJobSpawnExhausted = "job.spawn_capacity_exhausted"
+
+	// The repository or organization has the bound name but another
+	// GitHub id, so somebody else holds that name now.
+	ActionJobIdentityMismatch = "job.identity_mismatch"
 
 	// GitHub dispatched the job to a different instance than the one
 	// spawned for it - normal whenever a pool runs more than one job
@@ -75,6 +80,8 @@ const (
 	ActionConfigExported       = "config.exported"
 	ActionConfigImported       = "config.imported"
 	ActionUserCreated          = "user.created"
+	ActionLoginOK              = "auth.login_succeeded"
+	ActionUserPasswordSet      = "user.password_set"
 	ActionLoginFailed          = "auth.login_failed"
 	ActionOIDCLoginOK          = "auth.oidc.login_succeeded"
 	ActionOIDCLoginDenied      = "auth.oidc.login_denied"

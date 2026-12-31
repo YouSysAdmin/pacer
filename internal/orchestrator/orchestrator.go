@@ -38,11 +38,12 @@ import (
 	"sync"
 	"time"
 
+	"uuid"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	smithy "github.com/aws/smithy-go"
-	"uuid"
 
 	"github.com/yousysadmin/pacer/internal/core/callback"
 	"github.com/yousysadmin/pacer/internal/core/ec2lt"
@@ -155,6 +156,7 @@ func detach(ctx context.Context) (context.Context, context.CancelFunc) {
 // or a permanent claim error.
 func (o *Orchestrator) tick(ctx context.Context) {
 	o.reclaimStale(ctx)
+	o.cancelUnbound(ctx)
 	for {
 		if ctx.Err() != nil {
 			return
@@ -197,7 +199,8 @@ func (o *Orchestrator) handleSpawnOutcome(ctx context.Context, j *job.Job, spawn
 	// Shutdown racing the spawn is not a job failure. Requeue at
 	// once without burning an attempt and stop the drain.
 	if ctx.Err() != nil && errors.Is(spawnErr, ctx.Err()) {
-		if err := o.Runtime.Store.Job.Reschedule(wctx, j.ID, j.Attempts, time.Now().UTC()); err != nil {
+		err := o.Runtime.Store.Job.Reschedule(wctx, j.ID, j.Attempts, time.Now().UTC())
+		if err != nil && !takenElsewhere(j, err) {
 			slog.Error("orchestrator: requeue after cancellation failed", "job_id", j.ID, "err", err)
 		}
 
@@ -205,7 +208,11 @@ func (o *Orchestrator) handleSpawnOutcome(ctx context.Context, j *job.Job, spawn
 	}
 
 	slog.Error("orchestrator: spawn failed", "job_id", j.ID, "err", spawnErr)
-	if err := o.Runtime.Store.Job.MarkFailed(wctx, j.ID, "spawn", spawnErr.Error(), time.Now().UTC()); err != nil {
+	if err := o.Runtime.Store.Job.FailSpawn(wctx, j.ID, spawnErr.Error(), time.Now().UTC()); err != nil {
+		if takenElsewhere(j, err) {
+			return false
+		}
+
 		slog.Error("orchestrator: mark failed write failed, job may be stuck in claimed state",
 			"job_id", j.ID, "err", err)
 	}
@@ -216,6 +223,34 @@ func (o *Orchestrator) handleSpawnOutcome(ctx context.Context, j *job.Job, spawn
 	})
 
 	return false
+}
+
+// takenElsewhere reports whether err means that GitHub gave the job to
+// another runner during the launch. The webhooks settle it then.
+func takenElsewhere(j *job.Job, err error) bool {
+	if !errors.Is(err, jobstore.ErrStatusConflict) {
+		return false
+	}
+
+	slog.Info("orchestrator: launch failed, but the job already has a runner", "job_id", j.ID)
+
+	return true
+}
+
+// cancelUnbound finishes queued jobs whose repo was unbound, so they
+// neither wait forever nor run with access the operator took away.
+func (o *Orchestrator) cancelUnbound(ctx context.Context) {
+	ids, err := o.Runtime.Store.Job.CancelUnbound(ctx, time.Now().UTC())
+	if err != nil {
+		slog.Error("orchestrator: cancel jobs of unbound repos failed", "err", err)
+
+		return
+	}
+
+	for _, id := range ids {
+		slog.Warn("orchestrator: queued job cancelled, its repo is not bound any more", "job_id", id)
+		o.auditAction(ctx, audit.ActionJobCancelled, "job", id, map[string]any{"reason": "repo_unbound"})
+	}
 }
 
 // reclaimStale requeues jobs stuck in claimed with no instance for
@@ -243,7 +278,11 @@ func (o *Orchestrator) reschedule(ctx context.Context, j *job.Job, lastErr error
 	if attempts >= MaxSpawnAttempts {
 		msg := fmt.Sprintf("EC2 capacity exhausted after %d attempts (last err: %v)", attempts, lastErr)
 		slog.Warn("orchestrator: giving up after max attempts", "job_id", j.ID, "attempts", attempts, "err", lastErr)
-		if err := o.Runtime.Store.Job.MarkFailed(ctx, j.ID, "spawn", msg, time.Now().UTC()); err != nil {
+		if err := o.Runtime.Store.Job.FailSpawn(ctx, j.ID, msg, time.Now().UTC()); err != nil {
+			if takenElsewhere(j, err) {
+				return
+			}
+
 			slog.Error("orchestrator: mark failed write failed, job stuck in claimed state",
 				"job_id", j.ID, "err", err)
 		}
@@ -259,6 +298,10 @@ func (o *Orchestrator) reschedule(ctx context.Context, j *job.Job, lastErr error
 	backoff := retryBackoff(j.Attempts)
 	nextRetryAt := time.Now().UTC().Add(backoff)
 	if err := o.Runtime.Store.Job.Reschedule(ctx, j.ID, attempts, nextRetryAt); err != nil {
+		if takenElsewhere(j, err) {
+			return
+		}
+
 		slog.Error("orchestrator: reschedule failed", "job_id", j.ID, "err", err)
 
 		return

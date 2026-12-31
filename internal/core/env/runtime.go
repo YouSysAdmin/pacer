@@ -7,6 +7,7 @@ package env
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -61,4 +62,8 @@ type Runtime struct {
 	// orchestrator + bootstrap-endpoint readers don't take a lock per
 	// request.
 	BootstrapAPIToken atomic.Value // string
+
+	// PoolMu covers every read of a pool that ends in a launch template
+	// version and a row write. Interleaved, the older read would win.
+	PoolMu sync.Mutex
 }

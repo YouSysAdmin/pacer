@@ -6,6 +6,7 @@ package orchestrator_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,9 +56,14 @@ func TestPruner_PrunesAuditAndWebhook(t *testing.T) {
 	p := orchestrator.NewPruner(rt)
 	p.Tick(ctx)
 
-	got, _ := rt.Store.Audit.Count(ctx, auditmodel.ListFilter{})
+	got, _ := rt.Store.Audit.Count(ctx, auditmodel.ListFilter{Action: auditmodel.ActionProjectCreated})
 	if got != 3 {
 		t.Fatalf("audit after prune: want 3 survivors, got %d", got)
+	}
+
+	entries, _ := rt.Store.Audit.List(ctx, auditmodel.ListFilter{Action: auditmodel.ActionAuditPruned})
+	if len(entries) != 1 || !strings.Contains(entries[0].Detail, `"deleted":4`) || !strings.Contains(entries[0].Detail, `"retention_days":30`) {
+		t.Fatalf("the prune must leave a record: %+v", entries)
 	}
 }
 
@@ -87,7 +93,7 @@ func TestPruner_DBOverrideShortensRetention(t *testing.T) {
 	p := orchestrator.NewPruner(rt)
 	p.Tick(ctx)
 
-	got, _ := rt.Store.Audit.Count(ctx, auditmodel.ListFilter{})
+	got, _ := rt.Store.Audit.Count(ctx, auditmodel.ListFilter{Action: auditmodel.ActionProjectCreated})
 	if got != 3 {
 		t.Fatalf("override-respecting prune: want 3 survivors, got %d", got)
 	}

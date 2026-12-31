@@ -140,6 +140,8 @@ func (s *Store) GetByInstanceID(ctx context.Context, instanceID string) (*jobmod
 // whose REPO cap (when bound and non-zero) is not yet reached, then
 // flips it to claimed.
 //
+// A job of a repo-scoped project also needs its repo still bound there.
+//
 // The project and repo ceilings read "<= 0 means no ceiling" rather
 // than "= 0": a count is never below a negative bound, so a bad row
 // would otherwise hold every one of its jobs in the queue with
@@ -164,6 +166,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (*jobmodel.Job, error)
         LEFT JOIN repos re ON re.full_name = j.repo_full_name
         WHERE j.status = 'queued'
           AND (j.next_retry_at IS NULL OR j.next_retry_at <= ?)
+          AND (pr.scope = 'org' OR re.project_id = j.project_id)
           AND (
               SELECT COUNT(*) FROM jobs jc
               WHERE jc.pool_id = j.pool_id
@@ -548,9 +551,11 @@ func (s *Store) ReclaimStale(ctx context.Context, cutoff time.Time) (int, error)
 // Clears every credential the abandoned attempt minted, bootstrap_token
 // included: the next attempt mints its own, and a raw token left on a
 // queued row is a secret nothing can ever redeem.
+//
+// Returns ErrStatusConflict when GitHub gave the job to another runner
+// during the launch, which settles it without this attempt.
 func (s *Store) Reschedule(ctx context.Context, id string, attempts int, nextRetryAt time.Time) error {
-	nextRetryAt = dbutil.UTC(nextRetryAt)
-	_, err := s.db.ExecContext(ctx, `
+	return s.execTransition(ctx, id, `
         UPDATE jobs
         SET status = 'queued',
             instance_id = NULL,
@@ -559,10 +564,91 @@ func (s *Store) Reschedule(ctx context.Context, id string, attempts int, nextRet
             claimed_at = NULL,
             attempts = ?,
             next_retry_at = ?
-        WHERE id = ?
-    `, attempts, nextRetryAt, id)
+        WHERE id = ? AND status = 'claimed' AND runner_instance_id IS NULL
+    `, attempts, dbutil.UTC(nextRetryAt), id)
+}
 
-	return err
+// FailSpawn finalizes a job no machine could be launched for. Same
+// guard as Reschedule.
+func (s *Store) FailSpawn(ctx context.Context, id, message string, now time.Time) error {
+	return s.execTransition(ctx, id, `
+        UPDATE jobs SET status = 'failed', failure_stage = 'spawn', failure_message = ?, completed_at = ?
+        WHERE id = ? AND status = 'claimed' AND runner_instance_id IS NULL
+    `, message, dbutil.UTC(now), id)
+}
+
+// CancelUnbound finishes queued jobs of repo-scoped projects whose repo
+// is no longer bound to them, and returns their ids. Claim would never
+// pick them up.
+func (s *Store) CancelUnbound(ctx context.Context, now time.Time) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+        UPDATE jobs
+        SET status = 'cancelled', failure_stage = 'queue',
+            failure_message = 'repository is no longer bound to the project', completed_at = ?
+        WHERE status = 'queued'
+          AND EXISTS (SELECT 1 FROM projects pr WHERE pr.id = jobs.project_id AND pr.scope <> 'org')
+          AND NOT EXISTS (
+              SELECT 1 FROM repos re
+              WHERE re.full_name = jobs.repo_full_name AND re.project_id = jobs.project_id
+          )
+        RETURNING id`, dbutil.UTC(now))
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+
+		ids = append(ids, id)
+	}
+
+	return ids, rows.Err()
+}
+
+// RepoQueuedCount counts the queued jobs of a repo in a project.
+func (s *Store) RepoQueuedCount(ctx context.Context, projectID, repoFullName string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM jobs WHERE status = 'queued' AND project_id = ? AND repo_full_name = ?`,
+		projectID, repoFullName).Scan(&n)
+
+	return n, err
+}
+
+// RunnerWanted reports whether a job is waiting that a spare runner,
+// registered for the given job, could take. ConsumeBootstrap uses the
+// same rule.
+func (s *Store) RunnerWanted(ctx context.Context, j *jobmodel.Job) (bool, error) {
+	var wanted bool
+	err := s.db.QueryRowContext(ctx, `
+        SELECT EXISTS (
+            SELECT 1
+            FROM jobs w
+            JOIN projects pr ON pr.id = w.project_id
+            WHERE w.id <> ?
+              AND w.pool_id = ?
+              AND w.status IN ('claimed','starting','running')
+              AND w.runner_instance_id IS NULL
+              AND (pr.scope = 'org' OR w.repo_full_name = ?)
+        )`, j.ID, j.PoolID, j.RepoFullName).Scan(&wanted)
+
+	return wanted, err
+}
+
+// RanOtherJob reports whether GitHub ran a job other than id on the
+// instance.
+func (s *Store) RanOtherJob(ctx context.Context, instanceID, id string) (bool, error) {
+	var ran bool
+	err := s.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM jobs WHERE runner_instance_id = ? AND id <> ?)`,
+		instanceID, id).Scan(&ran)
+
+	return ran, err
 }
 
 // ListOrphaned returns in-flight jobs whose host ended before cutoff,

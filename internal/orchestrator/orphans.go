@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,8 +33,10 @@ const (
 	// unsettled before it is failed to free its concurrency slot.
 	orphanGiveUp = time.Hour
 
-	// orphanBatch bounds the GitHub calls one sweep can make.
+	// orphanBatch bounds the GitHub calls one sweep can make, and
+	// orphanScan the jobs it picks them from.
 	orphanBatch = 20
+	orphanScan  = 500
 
 	// orphanFetchBudget bounds the time one sweep spends on GitHub, so
 	// an outage there cannot hold up the instance checks.
@@ -62,7 +65,7 @@ func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 		return
 	}
 
-	jobs, err := r.Runtime.Store.Job.ListOrphaned(ctx, now.Add(-orphanGrace), orphanBatch)
+	jobs, err := r.Runtime.Store.Job.ListOrphaned(ctx, now.Add(-orphanGrace), orphanScan)
 	if err != nil {
 		slog.Error("reaper: list orphaned jobs failed", "err", err)
 
@@ -70,16 +73,19 @@ func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 	}
 
 	if len(jobs) == 0 {
+		clear(r.orphanSeen)
+
 		return
 	}
 
 	fetchCtx, cancel := context.WithTimeout(ctx, orphanFetchBudget)
 	defer cancel()
-	for _, j := range jobs {
+	for _, j := range r.nextOrphans(jobs) {
 		if fetchCtx.Err() != nil {
 			return
 		}
 
+		r.orphanSeen[j.ID] = now
 		err := r.recoverOrphan(ctx, fetchCtx, j, now)
 		switch {
 		case errors.Is(err, jobstore.ErrStatusConflict):
@@ -88,6 +94,24 @@ func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 			slog.Warn("reaper: orphaned job not recovered, will retry", "job_id", j.ID, "err", err)
 		}
 	}
+}
+
+// nextOrphans picks the jobs looked at longest ago. Jobs that cannot be
+// settled yet would otherwise fill every batch and hold up the rest.
+func (r *Reaper) nextOrphans(jobs []*jobmodel.Job) []*jobmodel.Job {
+	seen := make(map[string]time.Time, len(jobs))
+	for _, j := range jobs {
+		if t, ok := r.orphanSeen[j.ID]; ok {
+			seen[j.ID] = t
+		}
+	}
+
+	r.orphanSeen = seen
+	slices.SortStableFunc(jobs, func(a, b *jobmodel.Job) int {
+		return seen[a.ID].Compare(seen[b.ID])
+	})
+
+	return jobs[:min(len(jobs), orphanBatch)]
 }
 
 func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, now time.Time) error {
@@ -155,6 +179,15 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 		// The webhook naming the runner was lost.
 		instID, ok := strings.CutPrefix(gh.RunnerName, jobmodel.RunnerNamePrefix)
 		if !ok || instID == "" {
+			return nil
+		}
+
+		host, err := r.Runtime.Store.Instance.Get(ctx, instID)
+		if err != nil {
+			return err
+		}
+
+		if host == nil || host.PoolID != j.PoolID {
 			return nil
 		}
 

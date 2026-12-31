@@ -17,7 +17,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ANSI color codes.
@@ -153,7 +156,7 @@ func (c *ColorHandler) Handle(_ context.Context, r slog.Record) error {
 	buf.WriteString(" ")
 
 	// Message
-	buf.WriteString(r.Message)
+	buf.WriteString(quoteUnprintable(r.Message))
 
 	// Static attributes (WithAttrs)
 	for _, a := range c.attrs {
@@ -207,14 +210,34 @@ func (c *ColorHandler) attrKey(a slog.Attr) string {
 	return a.Key
 }
 
+// quoteUnprintable quotes s when it could break out of its line or send
+// commands to the terminal. Log values come from outside.
+func quoteUnprintable(s string) string {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return s
+	}
+
+	return strconv.Quote(s)
+}
+
+// quoteValue also quotes what would read as more than one attribute.
+func quoteValue(v slog.Value) string {
+	s := fmt.Sprint(v.Any())
+	if strings.ContainsAny(s, " \"=") {
+		return strconv.Quote(s)
+	}
+
+	return quoteUnprintable(s)
+}
+
 func writeAttr(buf *bytes.Buffer, key string, v slog.Value) {
 	switch v.Kind() {
 	case slog.KindGroup:
 		for _, ga := range v.Group() {
 			ga.Value = ga.Value.Resolve()
-			fmt.Fprintf(buf, " %s.%s=%v", key, ga.Key, ga.Value.Any())
+			fmt.Fprintf(buf, " %s.%s=%s", key, ga.Key, quoteValue(ga.Value))
 		}
 	default:
-		fmt.Fprintf(buf, " %s=%v", key, v.Any())
+		fmt.Fprintf(buf, " %s=%s", key, quoteValue(v))
 	}
 }

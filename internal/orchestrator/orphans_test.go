@@ -100,7 +100,8 @@ func TestOrphan_FollowsGitHub(t *testing.T) {
 	}{
 		{"cancelled", fakeGH{body: `{"status":"completed","conclusion":"cancelled"}`}, jobmodel.StatusCancelled, ""},
 		{"succeeded", fakeGH{body: `{"status":"completed","conclusion":"success"}`}, jobmodel.StatusCompleted, ""},
-		{"in progress", fakeGH{body: `{"status":"in_progress","runner_name":"ghr-i-ccc"}`}, jobmodel.StatusRunning, "i-ccc"},
+		{"in progress", fakeGH{body: `{"status":"in_progress","runner_name":"ghr-i-aaa"}`}, jobmodel.StatusRunning, "i-aaa"},
+		{"unknown instance", fakeGH{body: `{"status":"in_progress","runner_name":"ghr-i-ccc"}`}, jobmodel.StatusRunning, ""},
 		{"foreign runner", fakeGH{body: `{"status":"in_progress","runner_name":"other"}`}, jobmodel.StatusRunning, ""},
 		{"deleted", fakeGH{err: &ghapp.APIError{StatusCode: 404, Status: "404 Not Found"}}, jobmodel.StatusFailed, ""},
 		{"github down", fakeGH{err: &ghapp.APIError{StatusCode: 503}}, jobmodel.StatusRunning, ""},

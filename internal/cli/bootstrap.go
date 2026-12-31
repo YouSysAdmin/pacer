@@ -12,8 +12,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/yousysadmin/pacer/internal/core/auditing"
 	"github.com/yousysadmin/pacer/internal/core/authenticator"
 	"github.com/yousysadmin/pacer/internal/core/env"
+	"github.com/yousysadmin/pacer/internal/models/audit"
 	usermodel "github.com/yousysadmin/pacer/internal/models/user"
 
 	"uuid"
@@ -22,17 +24,30 @@ import (
 // passwordFileName holds the generated password, beside the database.
 const passwordFileName = "bootstrap-password"
 
-// bootstrapUser inserts the first operator user when the users table
-// is empty. The password comes from auth.local.password, or is
+// bootstrapUser gives auth.local.email a password when no enabled user
+// has one: on the first start, and when local login is turned back on
+// after every account moved to SSO. The password comes from auth.local.password, or is
 // generated and written to a file only the service user can read. It
 // never reaches the log, which more people can read and which is kept.
 func bootstrapUser(ctx context.Context, rt *env.Runtime) error {
-	count, err := rt.Store.User.Count(ctx)
+	count, err := rt.Store.User.CountWithPassword(ctx)
 	if err != nil {
 		return fmt.Errorf("count users: %w", err)
 	}
 
 	if count > 0 {
+		return nil
+	}
+
+	email := rt.Config.Auth.Local.Email
+	existing, err := rt.Store.User.Get(ctx, email)
+	if err != nil {
+		return fmt.Errorf("get user: %w", err)
+	}
+
+	if existing != nil && existing.Disabled {
+		rt.Log.Error("auth: no user can sign in and auth.local.email is disabled, name another address there", "email", email)
+
 		return nil
 	}
 
@@ -59,6 +74,46 @@ func bootstrapUser(ctx context.Context, rt *env.Runtime) error {
 		}
 	}
 
+	u, err := saveBootstrapUser(ctx, rt, existing, hash)
+	if err != nil {
+		if file != "" {
+			_ = os.Remove(file)
+		}
+
+		return err
+	}
+
+	if file == "" {
+		rt.Log.Info("auth: bootstrap user set up with the configured password", "email", u.Email, "user_id", u.ID)
+
+		return nil
+	}
+
+	rt.Log.Warn("auth: bootstrap user set up, read the password from the file and then delete it",
+		"email", u.Email, "user_id", u.ID, "password_file", file)
+
+	return nil
+}
+
+// saveBootstrapUser stores the password on the existing account, or
+// creates an admin.
+func saveBootstrapUser(ctx context.Context, rt *env.Runtime, existing *usermodel.User, hash string) (*usermodel.User, error) {
+	if existing != nil {
+		ok, err := rt.Store.User.SetPassword(ctx, existing.ID, hash)
+		if err != nil {
+			return nil, fmt.Errorf("set password: %w", err)
+		}
+
+		if !ok {
+			return nil, fmt.Errorf("set password: user %s is gone or disabled", existing.Email)
+		}
+
+		auditing.Put(ctx, rt.Store.Audit, "", audit.ActionUserPasswordSet, "user", existing.ID,
+			audit.Detail(map[string]any{"via": "bootstrap"}))
+
+		return existing, nil
+	}
+
 	u := &usermodel.User{
 		ID:           uuid.New().String(),
 		Email:        rt.Config.Auth.Local.Email,
@@ -67,23 +122,13 @@ func bootstrapUser(ctx context.Context, rt *env.Runtime) error {
 		SuperUser:    true,
 	}
 	if err := rt.Store.User.Put(ctx, u); err != nil {
-		if file != "" {
-			_ = os.Remove(file)
-		}
-
-		return fmt.Errorf("put user: %w", err)
+		return nil, fmt.Errorf("put user: %w", err)
 	}
 
-	if file == "" {
-		rt.Log.Info("auth: bootstrap user created with the configured password", "email", u.Email, "user_id", u.ID)
+	auditing.Put(ctx, rt.Store.Audit, "", audit.ActionUserCreated, "user", u.ID,
+		audit.Detail(map[string]any{"via": "bootstrap"}))
 
-		return nil
-	}
-
-	rt.Log.Warn("auth: bootstrap user created, read the password from the file and then delete it",
-		"email", u.Email, "user_id", u.ID, "password_file", file)
-
-	return nil
+	return u, nil
 }
 
 // writeSecretFile replaces path with a new file of mode 0600. Reusing

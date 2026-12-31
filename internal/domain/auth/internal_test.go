@@ -49,7 +49,7 @@ func TestFindOrCreateOIDCUser_UnverifiedEmailNeverLinksOrDuplicates(t *testing.T
 		t.Fatal(err)
 	}
 
-	h := &Handler{Runtime: &env.Runtime{Config: &env.Config{}, Store: &store.Store{User: users}}}
+	h := &Handler{Runtime: &env.Runtime{Config: &env.Config{}, OIDC: &pacoidc.Provider{}, Store: &store.Store{User: users}}}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	var gotErr error
 	var gotUser *usermodel.User

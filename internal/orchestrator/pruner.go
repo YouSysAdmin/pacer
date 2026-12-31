@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/yousysadmin/pacer/internal/core/auditing"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	settingsdomain "github.com/yousysadmin/pacer/internal/domain/settings"
+	"github.com/yousysadmin/pacer/internal/models/audit"
 )
 
 const (
@@ -96,6 +98,11 @@ func (p *Pruner) Tick(ctx context.Context) {
 	} else if n > 0 {
 		slog.Info("pruner: audit_log pruned",
 			"rows", n, "cutoff", auditCutoff, "retention_days", auditDays)
+		auditing.Put(ctx, p.Runtime.Store.Audit, "", audit.ActionAuditPruned, "", "", audit.Detail(map[string]any{
+			"deleted":        n,
+			"cutoff":         auditCutoff.Format(time.RFC3339),
+			"retention_days": auditDays,
+		}))
 	}
 
 	// Job bootstrap logs: the only unbounded thing on the jobs table.

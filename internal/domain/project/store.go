@@ -29,7 +29,7 @@ func NewStore(db *sql.DB) *Store {
 
 const projectSelect = `
 SELECT id, name, max_concurrent_runners, tags, scope, org_name, runner_group_id,
-       disabled, created_at, updated_at
+       disabled, created_at, updated_at, org_github_id
 FROM projects`
 
 func (s *Store) Get(ctx context.Context, id string) (*projectmodel.Project, error) {
@@ -69,6 +69,9 @@ func (s *Store) Put(ctx context.Context, p *projectmodel.Project) error {
             tags = excluded.tags,
             scope = excluded.scope,
             org_name = excluded.org_name,
+            org_github_id = CASE
+                WHEN lower(projects.org_name) = lower(excluded.org_name) THEN projects.org_github_id
+            END,
             runner_group_id = excluded.runner_group_id,
             disabled = excluded.disabled,
             updated_at = excluded.updated_at
@@ -114,6 +117,28 @@ func (s *Store) ConcurrentRunnerCount(ctx context.Context, projectID string) (in
 	return n, err
 }
 
+// ActiveCount totals the queued and in-flight jobs of the project and
+// its live instances. Both keep using the scope they started with.
+func (s *Store) ActiveCount(ctx context.Context, projectID string) (jobs, instances int, err error) {
+	err = s.db.QueryRowContext(ctx, `
+        SELECT
+            (SELECT COUNT(*) FROM jobs
+             WHERE project_id = ? AND status IN ('queued','claimed','starting','running')),
+            (SELECT COUNT(*) FROM instances
+             WHERE project_id = ? AND state IN ('starting','running'))`,
+		projectID, projectID).Scan(&jobs, &instances)
+
+	return jobs, instances, err
+}
+
+// PinOrgGitHubID records the org id once. Changing org_name clears it.
+func (s *Store) PinOrgGitHubID(ctx context.Context, id string, orgID int64) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE projects SET org_github_id = ? WHERE id = ? AND org_github_id IS NULL`, orgID, id)
+
+	return err
+}
+
 func (s *Store) scanOne(ctx context.Context, where string, args ...any) (*projectmodel.Project, error) {
 	row := s.db.QueryRowContext(ctx, projectSelect+" "+where, args...)
 	p, err := scanProject(row)
@@ -128,15 +153,17 @@ func scanProject(r interface{ Scan(...any) error }) (*projectmodel.Project, erro
 	var p projectmodel.Project
 	var tagsJSON, scope, orgName string
 	var runnerGroupID, disabled int
+	var orgGitHubID sql.NullInt64
 	if err := r.Scan(&p.ID, &p.Name, &p.MaxConcurrentRunners, &tagsJSON,
 		&scope, &orgName, &runnerGroupID,
-		&disabled, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		&disabled, &p.CreatedAt, &p.UpdatedAt, &orgGitHubID); err != nil {
 		return nil, err
 	}
 
 	dbutil.MustUnmarshalJSON(tagsJSON, &p.Tags)
 	p.Scope = scope
 	p.OrgName = orgName
+	p.OrgGitHubID = orgGitHubID.Int64
 	p.RunnerGroupID = runnerGroupID
 	p.Disabled = disabled != 0
 

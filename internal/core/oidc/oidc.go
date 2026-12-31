@@ -104,6 +104,9 @@ func (p *Provider) DisplayName() string {
 	return p.IssuerHost()
 }
 
+// Issuer returns the configured issuer URL.
+func (p *Provider) Issuer() string { return p.cfg.Issuer }
+
 // IssuerHost returns the host portion of the issuer URL. The display
 // fallback, and the honest answer when no name was configured.
 func (p *Provider) IssuerHost() string {

@@ -10,6 +10,7 @@ import (
 	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -148,5 +149,46 @@ func TestJITConfigOrg_EscapesOrgPathSegment(t *testing.T) {
 
 	if gotPath != "/orgs/evil%2F..%2F..%2Fadmin/actions/runners/generate-jitconfig" {
 		t.Fatalf("org segment not escaped: %q", gotPath)
+	}
+}
+
+func TestRunnerBusy(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		code       int
+		want, fail bool
+	}{
+		{"busy", `{"busy":true}`, 200, true, false},
+		{"idle", `{"busy":false}`, 200, false, false},
+		{"gone", `{"message":"Not Found"}`, 404, false, false},
+		{"down", `{}`, 503, false, true},
+		{"garbage", `<html>`, 200, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var paths []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					tokenResponse(w)
+
+					return
+				}
+
+				paths = append(paths, r.URL.Path)
+				w.WriteHeader(tc.code)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			c := newTestClient(t, srv.URL)
+
+			repo, repoErr := c.RunnerBusyRepo(t.Context(), 1, "o", "r", 7)
+			org, orgErr := c.RunnerBusyOrg(t.Context(), 1, "o", 7)
+			if repo != tc.want || org != tc.want || (repoErr != nil) != tc.fail || (orgErr != nil) != tc.fail {
+				t.Errorf("repo=%v %v org=%v %v", repo, repoErr, org, orgErr)
+			}
+
+			if !slices.Equal(paths, []string{"/repos/o/r/actions/runners/7", "/orgs/o/actions/runners/7"}) {
+				t.Errorf("paths: %v", paths)
+			}
+		})
 	}
 }

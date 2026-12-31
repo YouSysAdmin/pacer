@@ -19,6 +19,8 @@ func TestCustomValidators(t *testing.T) {
 	ok := []repoDTO{
 		{FullName: "octocat/hello-world"},
 		{FullName: "o/r", Tags: map[string]string{"team": "a"}},
+		{FullName: "corp_user/.github"},
+		{FullName: "o/a.b_c-1"},
 	}
 	for _, d := range ok {
 		if err := v.Struct(d); err != nil {
@@ -32,6 +34,12 @@ func TestCustomValidators(t *testing.T) {
 		{FullName: "/hello"},
 		{FullName: "a/b/c"},
 		{FullName: "octocat/ hello"},
+		{FullName: "octocat/.."},
+		{FullName: "octocat/."},
+		{FullName: "../hello"},
+		{FullName: "octocat/a?b"},
+		{FullName: "octocat/a%2fb"},
+		{FullName: "octocat/a\n"},
 		{FullName: "o/r", Tags: map[string]string{"gha:job_id": "x"}},
 		{FullName: "o/r", Tags: map[string]string{" gha:job_id": "x"}},
 		{FullName: "o/r", Tags: map[string]string{"GHA:x": "x"}},

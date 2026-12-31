@@ -16,6 +16,7 @@ import (
 
 	"github.com/yousysadmin/pacer/internal/core/authenticator"
 	"github.com/yousysadmin/pacer/internal/core/env"
+	"github.com/yousysadmin/pacer/internal/models/audit"
 	usermodel "github.com/yousysadmin/pacer/internal/models/user"
 	"github.com/yousysadmin/pacer/internal/testutil/runtimeutil"
 )
@@ -118,5 +119,51 @@ func TestBootstrapUser_UnwritableFileCreatesNoUser(t *testing.T) {
 
 	if n, err := rt.Store.User.Count(t.Context()); err != nil || n != 0 {
 		t.Fatalf("want no user, got %d %v", n, err)
+	}
+}
+
+// Local login turned back on after every account moved to SSO.
+func TestBootstrapUser_BreakGlass(t *testing.T) {
+	const password = "correct horse battery"
+	rt, _, _ := bootstrapRuntime(t, password)
+	if err := rt.Store.User.Put(t.Context(), &usermodel.User{
+		ID: "u1", Email: bootstrapEmail, OIDCIssuer: "https://idp", OIDCSubject: "s1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		if err := bootstrapUser(t.Context(), rt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	u := mustUser(t, rt)
+	if u.ID != "u1" || u.OIDCSubject != "s1" || !authenticator.VerifyPassword(u.PasswordHash, password) {
+		t.Fatalf("user: %+v", u)
+	}
+
+	entries, _ := rt.Store.Audit.List(t.Context(), audit.ListFilter{Action: audit.ActionUserPasswordSet})
+	if len(entries) != 1 || entries[0].TargetID != "u1" {
+		t.Fatalf("audit: %+v", entries)
+	}
+}
+
+func TestBootstrapUser_DisabledAccountStaysDisabled(t *testing.T) {
+	rt, logs, file := bootstrapRuntime(t, "")
+	if err := rt.Store.User.Put(t.Context(), &usermodel.User{ID: "u1", Email: bootstrapEmail, Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := bootstrapUser(t.Context(), rt); err != nil {
+		t.Fatal(err)
+	}
+
+	if u := mustUser(t, rt); u.PasswordHash != "" || !u.Disabled {
+		t.Errorf("user: %+v", u)
+	}
+
+	if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) || !strings.Contains(logs.String(), "disabled") {
+		t.Errorf("file: %v, logs: %s", err, logs)
 	}
 }

@@ -15,7 +15,19 @@ import (
 	"github.com/yousysadmin/pacer/internal/testutil/runtimeutil"
 )
 
-type fakeRunners struct{ deleted []string }
+type fakeRunners struct {
+	deleted []string
+	busy    bool
+	busyErr error
+}
+
+func (f *fakeRunners) RunnerBusyRepo(context.Context, int64, string, string, int64) (bool, error) {
+	return f.busy, f.busyErr
+}
+
+func (f *fakeRunners) RunnerBusyOrg(context.Context, int64, string, int64) (bool, error) {
+	return f.busy, f.busyErr
+}
 
 func (f *fakeRunners) DeleteRunnerRepo(_ context.Context, inst int64, owner, repo string, id int64) error {
 	f.deleted = append(f.deleted, strconv.FormatInt(inst, 10)+":"+owner+"/"+repo+":"+strconv.FormatInt(id, 10))

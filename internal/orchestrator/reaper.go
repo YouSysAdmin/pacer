@@ -8,18 +8,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	jobstore "github.com/yousysadmin/pacer/internal/domain/job"
 	"log/slog"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
+	jobstore "github.com/yousysadmin/pacer/internal/domain/job"
+
+	"uuid"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	smithy "github.com/aws/smithy-go"
-	"uuid"
 
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/health"
@@ -60,14 +62,19 @@ type Reaper struct {
 	gh workflowJobFetcher
 
 	// runners removes registrations of dead hosts. nil skips it.
-	runners runnerDeleter
+	runners runnerAPI
+
+	// orphanSeen is when each orphaned job was last looked at.
+	orphanSeen map[string]time.Time
 }
 
-// runnerDeleter is the slice of the GitHub client that deregisters
-// runners.
-type runnerDeleter interface {
+// runnerAPI is the slice of the GitHub client that manages runner
+// registrations.
+type runnerAPI interface {
 	DeleteRunnerRepo(ctx context.Context, installationID int64, repoOwner, repoName string, runnerID int64) error
 	DeleteRunnerOrg(ctx context.Context, installationID int64, orgName string, runnerID int64) error
+	RunnerBusyRepo(ctx context.Context, installationID int64, repoOwner, repoName string, runnerID int64) (bool, error)
+	RunnerBusyOrg(ctx context.Context, installationID int64, orgName string, runnerID int64) (bool, error)
 }
 
 func NewReaper(rt *env.Runtime) *Reaper {
@@ -618,7 +625,7 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 	maxRuntime := pl.EffectiveMaxRuntime()
 	age := time.Since(i.LaunchedAt)
 	if age < maxRuntime {
-		return nil
+		return r.reapIdle(ctx, c, i, pl, time.Now().UTC())
 	}
 
 	slog.Warn("reaper: terminating stuck instance",
@@ -700,49 +707,75 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 // runner registered with that job's repo and installation. An idle
 // host has no other job, and its runner still has to go.
 func (r *Reaper) deleteGitHubRunner(ctx context.Context, i *instance.Instance) {
-	if i.GHRunnerID == 0 || i.JobID == "" || r.runners == nil {
+	ref, err := r.runnerRefOf(ctx, i)
+	if err != nil {
+		slog.Warn("reaper: runner lookup for delete failed", "instance_id", i.ID, "job_id", i.JobID, "err", err)
+	}
+
+	if ref == nil {
 		return
+	}
+
+	if ref.org != "" {
+		err = r.runners.DeleteRunnerOrg(ctx, ref.installationID, ref.org, i.GHRunnerID)
+	} else {
+		err = r.runners.DeleteRunnerRepo(ctx, ref.installationID, ref.owner, ref.repo, i.GHRunnerID)
+	}
+
+	if err != nil {
+		slog.Warn("reaper: delete runner failed",
+			"instance_id", i.ID, "gh_runner_id", i.GHRunnerID, "org", ref.org, "repo", ref.owner+"/"+ref.repo, "err", err)
+	}
+}
+
+// runnerBusy asks GitHub whether the instance's runner has a job. An
+// instance that never registered has no runner and is not busy.
+func (r *Reaper) runnerBusy(ctx context.Context, i *instance.Instance) (bool, error) {
+	ref, err := r.runnerRefOf(ctx, i)
+	if err != nil || ref == nil {
+		return false, err
+	}
+
+	if ref.org != "" {
+		return r.runners.RunnerBusyOrg(ctx, ref.installationID, ref.org, i.GHRunnerID)
+	}
+
+	return r.runners.RunnerBusyRepo(ctx, ref.installationID, ref.owner, ref.repo, i.GHRunnerID)
+}
+
+// runnerRef says where on GitHub a runner is registered: an org, or
+// else owner/repo.
+type runnerRef struct {
+	installationID   int64
+	org, owner, repo string
+}
+
+// runnerRefOf returns nil when the instance has no runner to address.
+func (r *Reaper) runnerRefOf(ctx context.Context, i *instance.Instance) (*runnerRef, error) {
+	if i.GHRunnerID == 0 || i.JobID == "" || r.runners == nil {
+		return nil, nil
 	}
 
 	j, err := r.Runtime.Store.Job.Get(ctx, i.JobID)
 	if err != nil || j == nil {
-		slog.Warn("reaper: launch job lookup for runner-delete failed",
-			"instance_id", i.ID, "job_id", i.JobID, "err", err)
-
-		return
+		return nil, err
 	}
 
 	proj, err := r.Runtime.Store.Project.Get(ctx, j.ProjectID)
 	if err != nil || proj == nil {
-		if err != nil {
-			slog.Warn("reaper: project lookup for runner-delete failed",
-				"instance_id", i.ID, "project_id", j.ProjectID, "err", err)
-		}
-
-		return
+		return nil, err
 	}
 
 	if proj.Scope == projectmodel.ScopeOrg {
-		if err := r.runners.DeleteRunnerOrg(ctx, j.InstallationID, proj.OrgName, i.GHRunnerID); err != nil {
-			slog.Warn("reaper: delete runner (org) failed",
-				"instance_id", i.ID, "gh_runner_id", i.GHRunnerID, "org", proj.OrgName, "err", err)
-		}
-
-		return
+		return &runnerRef{installationID: j.InstallationID, org: proj.OrgName}, nil
 	}
 
-	owner, name, splitErr := splitRepoFullName(j.RepoFullName)
-	if splitErr != nil {
-		slog.Warn("reaper: malformed repo full_name, skipping runner-delete",
-			"instance_id", i.ID, "repo", j.RepoFullName, "err", splitErr)
-
-		return
+	owner, name, err := splitRepoFullName(j.RepoFullName)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := r.runners.DeleteRunnerRepo(ctx, j.InstallationID, owner, name, i.GHRunnerID); err != nil {
-		slog.Warn("reaper: delete runner (repo) failed",
-			"instance_id", i.ID, "gh_runner_id", i.GHRunnerID, "repo", j.RepoFullName, "err", err)
-	}
+	return &runnerRef{installationID: j.InstallationID, owner: owner, repo: name}, nil
 }
 
 func splitRepoFullName(s string) (owner, name string, err error) {

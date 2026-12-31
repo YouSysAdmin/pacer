@@ -17,6 +17,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// UserLocalKey is the fiber Locals slot that holds the signed-in user.
+const UserLocalKey = "auth.user"
+
 const (
 	passwordCost       = 12
 	generatedPasswordN = 16 // base64-url chars. ~96 bits of entropy
@@ -69,8 +72,16 @@ func HashPassword(plaintext string) (string, error) {
 	return string(h), nil
 }
 
+// VerifyPassword checks plaintext against hash. An empty hash, as on an
+// SSO-only account, costs the same time as a wrong password.
 func VerifyPassword(hash, plaintext string) bool {
-	if hash == "" || plaintext == "" {
+	if hash == "" {
+		_ = VerifyDummyPassword(plaintext)
+
+		return false
+	}
+
+	if plaintext == "" {
 		return false
 	}
 

@@ -25,6 +25,7 @@ import (
 	jobmodel "github.com/yousysadmin/pacer/internal/models/job"
 	poolmodel "github.com/yousysadmin/pacer/internal/models/pool"
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
+	repomodel "github.com/yousysadmin/pacer/internal/models/repo"
 	"github.com/yousysadmin/pacer/internal/testutil/runtimeutil"
 )
 
@@ -475,6 +476,7 @@ func seedCrossedPair(t *testing.T, rt *env.Runtime) {
 		t.Fatalf("Pool.Put: %v", err)
 	}
 
+	bindRepo(t, rt, "octocat/hello-world", "p-1")
 	for _, tc := range []struct{ job, spawnedOn, ranOn string }{
 		{"job-A", "i-aaa", "i-bbb"},
 		{"job-B", "i-bbb", "i-aaa"},
@@ -505,6 +507,13 @@ func seedCrossedPair(t *testing.T, rt *env.Runtime) {
 		}); err != nil {
 			t.Fatalf("Instance.Put %s: %v", tc.spawnedOn, err)
 		}
+	}
+}
+
+func bindRepo(t *testing.T, rt *env.Runtime, fullName, projectID string) {
+	t.Helper()
+	if err := rt.Store.Repo.Put(t.Context(), &repomodel.Repo{FullName: fullName, ProjectID: projectID}); err != nil {
+		t.Fatalf("Repo.Put: %v", err)
 	}
 }
 

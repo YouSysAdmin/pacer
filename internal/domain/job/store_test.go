@@ -36,6 +36,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	insertProject(t, db, f.projectID, "proj", 0, false)
 	insertPool(t, db, f.poolID, f.projectID, "default", 5, false)
+	bindRepo(t, db, "octocat/hello-world", f.projectID)
 
 	return f
 }
@@ -164,8 +165,8 @@ func TestJob_Claim_RespectsRepoCap(t *testing.T) {
 	// Pool cap stays 5 and no project ceiling - the repo must be the
 	// binding constraint.
 	if _, err := f.db.ExecContext(ctx, `
-		INSERT INTO repos (full_name, project_id, max_concurrent_runners, tags)
-		VALUES ('octocat/hello-world', ?, 1, '{}')`, f.projectID); err != nil {
+		UPDATE repos SET max_concurrent_runners = 1
+		WHERE full_name = 'octocat/hello-world'`); err != nil {
 		t.Fatalf("bind repo: %v", err)
 	}
 
@@ -204,8 +205,8 @@ func TestJob_Claim_NullRepoCapDoesNotBlock(t *testing.T) {
 	// repos.max_concurrent_runners is nullable. A bound repo with NULL
 	// cap must behave like "no cap", not exclude the row from Claim.
 	if _, err := f.db.ExecContext(ctx, `
-		INSERT INTO repos (full_name, project_id, max_concurrent_runners, tags)
-		VALUES ('octocat/hello-world', ?, NULL, '{}')`, f.projectID); err != nil {
+		UPDATE repos SET max_concurrent_runners = NULL
+		WHERE full_name = 'octocat/hello-world'`); err != nil {
 		t.Fatalf("bind repo: %v", err)
 	}
 
@@ -561,6 +562,15 @@ func mustPut(t *testing.T, f *fixture, id string, st jobmodel.Status, queuedAt t
 	}
 }
 
+func bindRepo(t *testing.T, db *sql.DB, fullName, projectID string) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(), `
+		INSERT INTO repos (full_name, project_id) VALUES (?, ?)
+		ON CONFLICT(full_name) DO UPDATE SET project_id = excluded.project_id`, fullName, projectID); err != nil {
+		t.Fatalf("bindRepo: %v", err)
+	}
+}
+
 func insertProject(t *testing.T, db *sql.DB, id, name string, ceiling int, disabled bool) {
 	t.Helper()
 	d := 0
@@ -782,8 +792,8 @@ func TestJob_Claim_NegativeRepoCapDoesNotWedgeTheQueue(t *testing.T) {
 	// forever with nothing logged to explain it. Treat it as "no cap",
 	// same as 0 and NULL.
 	if _, err := f.db.ExecContext(ctx, `
-		INSERT INTO repos (full_name, project_id, max_concurrent_runners, tags)
-		VALUES ('octocat/hello-world', ?, -1, '{}')`, f.projectID); err != nil {
+		UPDATE repos SET max_concurrent_runners = -1
+		WHERE full_name = 'octocat/hello-world'`); err != nil {
 		t.Fatalf("bind repo: %v", err)
 	}
 
@@ -805,6 +815,7 @@ func TestJob_Claim_NegativeProjectCeilingDoesNotWedgeTheQueue(t *testing.T) {
 	f := &fixture{store: NewStore(db), db: db, projectID: "p-neg", poolID: "po-neg"}
 	insertProject(t, db, f.projectID, "proj", -5, false)
 	insertPool(t, db, f.poolID, f.projectID, "default", 5, false)
+	bindRepo(t, db, "octocat/hello-world", f.projectID)
 
 	now := time.Now().UTC()
 	mustPut(t, f, "ready", jobmodel.StatusQueued, now, nil, 0)

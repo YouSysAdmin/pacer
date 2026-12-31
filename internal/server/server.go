@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	slogfiber "github.com/samber/slog-fiber"
@@ -39,6 +40,18 @@ type Options struct {
 // inviting memory-pressure DoS from a 10 MiB-per-request flood.
 const bodyLimit = 1 * 1024 * 1024
 
+const (
+	// readTimeout bounds one request from its first byte to the end of
+	// its body. It leaves a slow link time for a full body.
+	readTimeout = 30 * time.Second
+
+	// idleTimeout must stay above the idle timeout of a load balancer in
+	// front (60s on AWS). Otherwise it reuses connections closed here.
+	idleTimeout = 2 * time.Minute
+
+	maxConnections = 10_000
+)
+
 // New builds the Fiber app and resolves the TLS config in one step.
 // We materialize *tls.Config here (rather than at Start) so a bad
 // cert path / missing ACME hosts surfaces synchronously during boot
@@ -52,6 +65,9 @@ func New(opts Options) (*Server, error) {
 	fiberCfg := fiber.Config{
 		DisableStartupMessage: true,
 		BodyLimit:             bodyLimit,
+		ReadTimeout:           readTimeout,
+		IdleTimeout:           idleTimeout,
+		Concurrency:           maxConnections,
 	}
 	// Fiber treats the TCP peer's address as c.IP() by default.
 	// When operators terminate TLS at a reverse proxy / ALB and only

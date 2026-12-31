@@ -105,13 +105,12 @@ func spawnOnce(t *testing.T, fake *fakeEC2, method string, fallback bool, attemp
 	}
 
 	if err := rt.Store.Job.Put(t.Context(), &job.Job{ID: "j", GHJobID: 1, GHRunID: 1, InstallationID: 1,
-		RepoFullName: "o/r", ProjectID: p.ProjectID, PoolID: p.ID, Status: job.StatusQueued, Payload: []byte("{}")}); err != nil {
+		RepoFullName: "o/r", ProjectID: p.ProjectID, PoolID: p.ID, Status: job.StatusQueued, Attempts: attempts,
+		Payload: []byte("{}")}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := rt.Store.Job.Reschedule(t.Context(), "j", attempts, time.Now().Add(-time.Minute)); err != nil {
-		t.Fatal(err)
-	}
+	bindRepo(t, rt, "o/r", "p")
 
 	j, err := rt.Store.Job.Claim(t.Context(), time.Now().UTC())
 	if err != nil || j == nil {

@@ -9,8 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"uuid"
+
+	"github.com/gofiber/fiber/v2"
 
 	"github.com/yousysadmin/pacer/internal/core/authenticator"
 	"github.com/yousysadmin/pacer/internal/core/env"
@@ -89,6 +90,16 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		slog.Warn("auth: touch last login failed", "email", u.Email, "err", err)
 	}
 
+	_ = h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
+		ID:          uuid.New().String(),
+		ActorUserID: u.ID,
+		ActorEmail:  u.Email,
+		Action:      audit.ActionLoginOK,
+		TargetType:  "user",
+		TargetID:    u.ID,
+		ClientIP:    c.IP(),
+		OccurredAt:  time.Now().UTC(),
+	})
 	slog.Info("auth: login", "user_id", u.ID, "email", u.Email)
 
 	return response.Success(c, fiber.Map{"user": u})
@@ -152,7 +163,7 @@ func SessionToken(c *fiber.Ctx) string {
 // UserLocalKey is the c.Locals slot the auth middleware writes the
 // resolved *user.User into.  Exported so middleware + endpoint can
 // agree on the key without a cyclic import.
-const UserLocalKey = "auth.user"
+const UserLocalKey = authenticator.UserLocalKey
 
 // Info returns the auth posture for the unauthenticated login page so
 // it can render the right control (local form vs OIDC button vs
