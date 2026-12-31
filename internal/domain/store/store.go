@@ -184,6 +184,18 @@ type JobStore interface {
 	// ErrStatusConflict when it stopped being an orphan meanwhile.
 	RequeueOrphaned(ctx context.Context, id, instanceID string) error
 
+	// ListStranded returns jobs whose live host took another job
+	// before cutoff, with no spare host in the pool to serve them.
+	ListStranded(ctx context.Context, cutoff time.Time, limit int) ([]*job.Job, error)
+
+	// RequeueStranded puts such a job back in the queue. Returns
+	// ErrStatusConflict when it is no longer stranded.
+	RequeueStranded(ctx context.Context, id string, cutoff time.Time) error
+
+	// RetryBootstrap requeues a job whose host failed before its
+	// runner registered, and keeps the report on the row.
+	RetryBootstrap(ctx context.Context, id, stage, message, log string, nextRetryAt time.Time) error
+
 	// MarkConcluded finalizes a job from GitHub's conclusion string.
 	MarkConcluded(ctx context.Context, id, conclusion string, now time.Time) error
 

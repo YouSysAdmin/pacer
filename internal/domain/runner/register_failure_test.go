@@ -277,12 +277,13 @@ func TestError_RunReportDoesNotOverrideWebhookOutcome(t *testing.T) {
 	}
 }
 
-// A job that never reached `running` has no webhook coming, so this
-// report IS the outcome.
+// A job that never reached `running` has no webhook coming, so the
+// last allowed report IS the outcome.
 func TestError_PreRunningStillMarksFailed(t *testing.T) {
 	h := newHarness(t)
 	seedProjectAndPool(t, h.rt)
 	tok := seedClaimedJob(t, h.rt, "j-early", "i-early")
+	setAttempts(t, h.rt, "j-early", maxBootstrapAttempts-1)
 
 	h.postJSON(t, "/api/runner/error", map[string]any{
 		"job_id": "j-early", "callback_token": tok, "stage": "register",

@@ -675,7 +675,7 @@ func (s *Store) RanOtherJob(ctx context.Context, instanceID, id string) (bool, e
 // Jobs on foreign runners have no host to watch. They follow at the end
 // of the list, foreignGrace after their start.
 func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) ([]*jobmodel.Job, error) {
-	rows, err := s.db.QueryContext(ctx, jobListSelect+`
+	return s.listWhere(ctx, `
         WHERE status IN ('claimed','starting','running')
           AND (
               (foreign_runner = 1 AND started_at <= ?)
@@ -688,6 +688,11 @@ func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) (
           )
         ORDER BY foreign_runner, queued_at ASC
         LIMIT ?`, dbutil.UTC(cutoff.Add(-foreignGrace)), dbutil.UTC(cutoff), limit)
+}
+
+// listWhere runs jobListSelect with the given tail.
+func (s *Store) listWhere(ctx context.Context, tail string, args ...any) ([]*jobmodel.Job, error) {
+	rows, err := s.db.QueryContext(ctx, jobListSelect+" "+tail, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -704,6 +709,77 @@ func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) (
 	}
 
 	return out, rows.Err()
+}
+
+// strandedWhere matches an in-flight job whose live host took another
+// job, when the spare hosts of its pool do not cover all such jobs. A
+// spare host has had no job yet and can serve the same repo, or any
+// repo of an org-scoped project. The one argument is the latest time
+// the other job may have started.
+const strandedWhere = `
+    status IN ('claimed','starting','running')
+    AND runner_instance_id IS NULL AND foreign_runner = 0
+    AND EXISTS (
+        SELECT 1 FROM instances h
+        JOIN jobs o ON o.runner_instance_id = h.id AND o.id <> jobs.id
+        WHERE h.id = jobs.instance_id AND h.state IN ('starting','running')
+          AND COALESCE(o.started_at, o.completed_at) <= ?
+    )
+    AND (
+        SELECT COUNT(*) FROM jobs w
+        JOIN projects pr ON pr.id = w.project_id
+        JOIN instances h ON h.id = w.instance_id AND h.state IN ('starting','running')
+        WHERE w.pool_id = jobs.pool_id
+          AND w.status IN ('claimed','starting','running')
+          AND w.runner_instance_id IS NULL AND w.foreign_runner = 0
+          AND (pr.scope = 'org' OR w.repo_full_name = jobs.repo_full_name)
+    ) > (
+        SELECT COUNT(*) FROM instances h
+        JOIN jobs l ON l.id = h.job_id
+        JOIN projects pr ON pr.id = l.project_id
+        WHERE h.pool_id = jobs.pool_id AND h.state IN ('starting','running')
+          AND (pr.scope = 'org' OR l.repo_full_name = jobs.repo_full_name)
+          AND NOT EXISTS (SELECT 1 FROM jobs o WHERE o.runner_instance_id = h.id)
+    )`
+
+// ListStranded returns jobs whose host GitHub gave to another job
+// before cutoff, with no spare host left for them. The usual cause is a
+// job that was still queued here and so has no machine to give back.
+func (s *Store) ListStranded(ctx context.Context, cutoff time.Time, limit int) ([]*jobmodel.Job, error) {
+	return s.listWhere(ctx, `WHERE `+strandedWhere+` ORDER BY queued_at ASC LIMIT ?`, dbutil.UTC(cutoff), limit)
+}
+
+// RequeueStranded puts a job from ListStranded back in the queue. The
+// conditions are checked again, so several stranded jobs do not all
+// leave for one missing host. Attempts stay, since nothing failed.
+func (s *Store) RequeueStranded(ctx context.Context, id string, cutoff time.Time) error {
+	return s.execTransition(ctx, id, `
+        UPDATE jobs
+        SET status = 'queued',
+            instance_id = NULL,
+            callback_token_hash = NULL,
+            bootstrap_token = NULL,
+            claimed_at = NULL,
+            started_at = NULL,
+            next_retry_at = NULL
+        WHERE id = ? AND `+strandedWhere, id, dbutil.UTC(cutoff))
+}
+
+// RetryBootstrap requeues a job whose host failed before its runner
+// registered. The report stays on the row until the next one.
+func (s *Store) RetryBootstrap(ctx context.Context, id, stage, message, log string, nextRetryAt time.Time) error {
+	return s.execTransition(ctx, id, `
+        UPDATE jobs
+        SET status = 'queued',
+            instance_id = NULL,
+            callback_token_hash = NULL,
+            bootstrap_token = NULL,
+            claimed_at = NULL,
+            attempts = attempts + 1,
+            next_retry_at = ?,
+            failure_stage = ?, failure_message = ?, failure_log = ?
+        WHERE id = ? AND status IN ('claimed','starting') AND runner_instance_id IS NULL
+    `, dbutil.UTC(nextRetryAt), stage, message, log, id)
 }
 
 // RequeueOrphaned puts a job from ListOrphaned that never had a runner

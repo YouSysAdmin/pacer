@@ -454,7 +454,7 @@ func (r *Reaper) markLost(ctx context.Context, i *instance.Instance, d deadState
 	}
 
 	j := r.jobOnInstance(ctx, i)
-	if j != nil && jobInFlight(j.Status) && !r.leaveToOrphanSweep(j) {
+	if j != nil && jobInFlight(j.Status) && !r.leaveToOrphanSweep(j) && !r.shutItselfDown(d) {
 		msg := lostReasonMessage(d)
 		if err := r.Runtime.Store.Job.MarkFailed(ctx, j.ID, "ec2", msg, now); err != nil {
 			slog.Error("reaper: mark job failed write failed", "job_id", j.ID, "err", err)
@@ -512,6 +512,13 @@ func (r *Reaper) markLost(ctx context.Context, i *instance.Instance, d deadState
 	slog.Warn("reaper: instance lost",
 		"instance_id", i.ID, "job_id", i.JobID,
 		"aws_state", d.StateName, "reason_code", d.StateReasonCode)
+}
+
+// shutItselfDown reports whether the host powered off from the inside,
+// as every host does after its job. The job is then most likely over
+// and its webhook on the way, so the orphan sweep asks GitHub.
+func (r *Reaper) shutItselfDown(d deadState) bool {
+	return r.gh != nil && d.StateReasonCode == "Client.InstanceInitiatedShutdown"
 }
 
 // terminateLostVia issues a best-effort TerminateInstances for a lost

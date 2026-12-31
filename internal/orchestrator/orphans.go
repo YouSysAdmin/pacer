@@ -58,7 +58,8 @@ func (r *Reaper) leaveToOrphanSweep(j *jobmodel.Job) bool {
 	return r.gh != nil && j.RunnerInstanceID == ""
 }
 
-// recoverOrphans settles in-flight jobs whose host ended. GitHub
+// recoverOrphans settles in-flight jobs whose host ended or is busy
+// with another job while no spare one is left. GitHub
 // decides the outcome: a job it still has queued goes back in our
 // queue, anything else is synced. When GitHub gives no final answer
 // within orphanGiveUp the job is failed.
@@ -74,6 +75,12 @@ func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 		return
 	}
 
+	stranded, err := r.Runtime.Store.Job.ListStranded(ctx, now.Add(-orphanGrace), orphanScan)
+	if err != nil {
+		slog.Error("reaper: list stranded jobs failed", "err", err)
+	}
+
+	jobs = append(jobs, stranded...)
 	if len(jobs) == 0 {
 		clear(r.orphanSeen)
 
@@ -162,7 +169,7 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 			return r.waitOrGiveUp(ctx, j, "the runner ended and GitHub still has the job queued", now)
 		}
 
-		return r.requeueOrphan(ctx, j)
+		return r.requeueOrphan(ctx, j, now)
 	case "completed":
 		finished := gh.CompletedAt
 		if finished.IsZero() || finished.After(now) {
@@ -234,7 +241,16 @@ func (r *Reaper) waitOrGiveUp(ctx context.Context, j *jobmodel.Job, reason strin
 
 // requeueOrphan sends the job back for a new instance. Attempts are
 // capped so an AMI that dies on boot cannot launch machines forever.
-func (r *Reaper) requeueOrphan(ctx context.Context, j *jobmodel.Job) error {
+func (r *Reaper) requeueOrphan(ctx context.Context, j *jobmodel.Job, now time.Time) error {
+	host, err := r.Runtime.Store.Instance.Get(ctx, j.InstanceID)
+	if err != nil {
+		return err
+	}
+
+	if host != nil && host.TerminatedAt == nil {
+		return r.requeueStranded(ctx, j, now)
+	}
+
 	attempts := j.Attempts + 1
 	if attempts >= MaxSpawnAttempts {
 		return r.failOrphan(ctx, j,
@@ -250,6 +266,23 @@ func (r *Reaper) requeueOrphan(ctx context.Context, j *jobmodel.Job) error {
 	r.auditOrphan(ctx, audit.ActionJobRequeued, j, map[string]any{
 		"instance_id": j.InstanceID,
 		"attempts":    attempts,
+	})
+
+	return nil
+}
+
+// requeueStranded sends a job for a new instance while the one launched
+// for it is still busy with another job.
+func (r *Reaper) requeueStranded(ctx context.Context, j *jobmodel.Job, now time.Time) error {
+	if err := r.Runtime.Store.Job.RequeueStranded(ctx, j.ID, now.Add(-orphanGrace)); err != nil {
+		return err
+	}
+
+	slog.Warn("reaper: another job took the runner and none is spare, requeued",
+		"job_id", j.ID, "instance_id", j.InstanceID)
+	r.auditOrphan(ctx, audit.ActionJobRequeued, j, map[string]any{
+		"instance_id": j.InstanceID,
+		"reason":      "another job took its runner",
 	})
 
 	return nil

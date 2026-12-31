@@ -125,6 +125,14 @@ type errorInput struct {
 	Log           string `json:"log"`
 }
 
+// A host that fails before its runner registers is replaced, since
+// GitHub keeps the job queued. The cap stops a broken AMI from launching
+// machines forever.
+const (
+	maxBootstrapAttempts = 3
+	bootstrapRetryDelay  = 30 * time.Second
+)
+
 const (
 	failureLogMaxBytes   = 64 * 1024
 	errorRequestMaxBytes = 256 * 1024
@@ -562,7 +570,8 @@ func (h *Handler) callerInstance(j *job.Job) string {
 // Same callback-token auth as Register / Complete - the token's hash was stamped on
 // the job row at spawn time, so we can verify even when the runner
 // never registered.
-// Marks the job failed with the captured log attached.
+// Before the runner registered, requeues the job, or fails it once the
+// attempts are used up. The captured log is attached either way.
 // Truncates Log to failureLogMaxBytes to keep one runaway instance
 // from filling the database.
 func (h *Handler) Error(c *fiber.Ctx) error {
@@ -645,7 +654,7 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 	// MarkCompleted will not move a row out of a terminal state.
 	//
 	// Before `running` no webhook is coming (the runner never
-	// connected), so this report is the only account of the job.
+	// connected), so this report decides: another host, or failure.
 	if j.Status == job.StatusRunning {
 		if err := h.Runtime.Store.Job.AttachFailureLog(c.UserContext(), j.ID, stage, msg, logBody); err != nil {
 			return response.Internal(c, err)
@@ -657,7 +666,18 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 		return response.NoContent(c)
 	}
 
-	if err := h.Runtime.Store.Job.MarkFailedWithLog(c.UserContext(), j.ID, stage, msg, logBody, now); err != nil {
+	attempts := j.Attempts + 1
+	retry := attempts < maxBootstrapAttempts
+	action := audit.ActionJobFailed
+	if retry {
+		action = audit.ActionJobRequeued
+		err = h.Runtime.Store.Job.RetryBootstrap(c.UserContext(), j.ID, stage, msg, logBody, now.Add(bootstrapRetryDelay))
+	} else {
+		msg = fmt.Sprintf("%s, gave up after %d attempts", msg, attempts)
+		err = h.Runtime.Store.Job.MarkFailedWithLog(c.UserContext(), j.ID, stage, msg, logBody, now)
+	}
+
+	if err != nil {
 		if errors.Is(err, jobstore.ErrStatusConflict) {
 			return response.Conflict(c, "job already finalized")
 		}
@@ -682,13 +702,14 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 
 	if err := h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 		ID:         uuid.New().String(),
-		Action:     audit.ActionJobFailed,
+		Action:     action,
 		TargetType: "job",
 		TargetID:   j.ID,
 		Detail: audit.Detail(map[string]any{
-			"stage": stage,
-			"exit":  in.ExitCode,
-			"line":  in.Line,
+			"stage":    stage,
+			"exit":     in.ExitCode,
+			"line":     in.Line,
+			"attempts": attempts,
 		}),
 		ClientIP:   c.IP(),
 		OccurredAt: now,
@@ -696,7 +717,7 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 		slog.Warn("runner.error: audit put failed", "job_id", j.ID, "err", err)
 	}
 
-	slog.Warn("runner bootstrap failed", "job_id", j.ID, "stage", stage, "exit", in.ExitCode)
+	slog.Warn("runner bootstrap failed", "job_id", j.ID, "stage", stage, "exit", in.ExitCode, "retry", retry)
 
 	return response.NoContent(c)
 }

@@ -84,6 +84,13 @@ report_error() {
 }
 trap 'report_error $? $LINENO' ERR
 
+# A plain "exit" does not fire the ERR trap, and the host would then
+# stay up with nobody told.
+die() {
+    report_error "$1" "$2"
+    exit "$1"
+}
+
 # api_post POSTs to pacer and prints the response body on stdout.
 #
 # Deliberately not "curl -f": that exits 22 and discards the body,
@@ -133,7 +140,7 @@ for i in $(seq 1 40); do
     echo "IMDSv2 token attempt $i failed, retrying"
     sleep 3
 done
-[ -n "$IMDS_TOKEN" ] || { echo "IMDSv2 token unavailable"; exit 11; }
+[ -n "$IMDS_TOKEN" ] || { echo "IMDSv2 token unavailable"; die 11 $LINENO; }
 
 INSTANCE_ID=$(curl -fs -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
 INSTANCE_TYPE=$(curl -fs -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-type)
@@ -166,11 +173,11 @@ CALLBACK_TOKEN=$(echo "$RESP" | jq -r .callback_token)
 JOB_ID=$(echo "$RESP" | jq -r .job_id)
 if [ -z "$CALLBACK_TOKEN" ] || [ "$CALLBACK_TOKEN" = "null" ]; then
     echo "bootstrap: no callback_token in response: $RESP"
-    exit 13
+    die 13 $LINENO
 fi
 if [ -z "$JOB_ID" ] || [ "$JOB_ID" = "null" ]; then
     echo "bootstrap: no job_id in response: $RESP"
-    exit 14
+    die 14 $LINENO
 fi
 echo "bootstrap ok: job_id=$JOB_ID"
 
@@ -180,7 +187,7 @@ ARCH=$(uname -m)
 case "$ARCH" in
     x86_64)  RUNNER_ARCH=x64 ;;
     aarch64) RUNNER_ARCH=arm64 ;;
-    *)       echo "unsupported arch $ARCH"; exit 21 ;;
+    *)       echo "unsupported arch $ARCH"; die 21 $LINENO ;;
 esac
 
 # Find the installed runner version (we stamp it on install) so we
@@ -226,7 +233,7 @@ RESP=$(api_post /api/runner/register \
 JIT_CONFIG=$(echo "$RESP" | jq -r .jit_config)
 if [ -z "$JIT_CONFIG" ] || [ "$JIT_CONFIG" = "null" ]; then
     echo "register: no jit_config in response: $RESP"
-    exit 31
+    die 31 $LINENO
 fi
 
 # ---------------------------------------------------------------- run

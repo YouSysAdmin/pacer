@@ -5,11 +5,13 @@
 package ec2lt
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -167,5 +169,30 @@ fi
 
 	if !strings.Contains(got, "RC=1") {
 		t.Errorf("non-2xx must fail the caller so the ERR trap fires:\n%s", got)
+	}
+}
+
+// A plain "exit" skips the ERR trap, and the host then stays up without
+// a word until the runtime cap.
+func TestUserData_EveryExitIsReported(t *testing.T) {
+	script, err := renderUserData(&pool.Pool{}, "http://pacer", "2.319.1", "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bare := regexp.MustCompile(`(?m)^[^#\n]*\bexit \d+`).FindAllString(script, -1); len(bare) > 0 {
+		t.Errorf("use die instead: %q", bare)
+	}
+
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+
+	harness := "set -euo pipefail\nreport_error() { echo \"reported $1\"; }\ntrap 'report_error $? $LINENO' ERR\n" +
+		extractShellFunc(t, script, "die") + "[ -n \"\" ] || { echo no token; die 11 $LINENO; }\necho still running\n"
+	out, err := exec.Command("bash", "-c", harness).CombinedOutput()
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exit.ExitCode() != 11 || string(out) != "no token\nreported 11\n" {
+		t.Fatalf("err=%v output:\n%s", err, out)
 	}
 }

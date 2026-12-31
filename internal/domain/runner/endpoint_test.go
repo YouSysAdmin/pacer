@@ -376,6 +376,7 @@ func TestRunner_Error_MarksFailedAndStoresLog(t *testing.T) {
 	h := newHarness(t)
 	seedProjectAndPool(t, h.rt)
 	tok := seedClaimedJob(t, h.rt, "j-1", "i-1")
+	setAttempts(t, h.rt, "j-1", maxBootstrapAttempts-1)
 
 	resp := h.postJSON(t, "/api/runner/error", map[string]any{
 		"job_id":         "j-1",
@@ -480,5 +481,44 @@ func TestRunner_Complete_ReplayChangesNothing(t *testing.T) {
 	entries, _ := h.rt.Store.Audit.List(t.Context(), auditmodel.ListFilter{Action: auditmodel.ActionInstanceTerminated})
 	if len(entries) != 1 {
 		t.Fatalf("want 1 audit row, got %d", len(entries))
+	}
+}
+
+func setAttempts(t *testing.T, rt *env.Runtime, jobID string, n int) {
+	t.Helper()
+	if _, err := rt.DB.DB().ExecContext(t.Context(), `UPDATE jobs SET attempts = ? WHERE id = ?`, n, jobID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// GitHub still has the job queued when the host fails before its runner
+// registered, so another host has to be launched.
+func TestRunner_Error_BeforeRegistrationIsRetried(t *testing.T) {
+	h := newHarness(t)
+	seedProjectAndPool(t, h.rt)
+	tok := seedClaimedJob(t, h.rt, "j-1", "i-1")
+	body := map[string]any{
+		"job_id": "j-1", "callback_token": tok, "stage": "runner-sync",
+		"exit_code": 28, "line": 7, "log": "download timed out",
+	}
+	if resp := h.postJSON(t, "/api/runner/error", body); resp.StatusCode != 204 {
+		t.Fatalf("status: want 204, got %d", resp.StatusCode)
+	}
+
+	j, _ := h.rt.Store.Job.Get(t.Context(), "j-1")
+	if j.Status != jobmodel.StatusQueued || j.Attempts != 1 || j.InstanceID != "" || j.CallbackTokenHash != "" || j.CompletedAt != nil {
+		t.Fatalf("not cleanly requeued: %+v", j)
+	}
+
+	if j.NextRetryAt == nil || !j.NextRetryAt.After(time.Now()) {
+		t.Fatalf("no retry delay: %v", j.NextRetryAt)
+	}
+
+	if j.FailureStage != "runner-sync" || !strings.Contains(j.FailureLog, "timed out") {
+		t.Fatalf("report lost: %q %q", j.FailureStage, j.FailureLog)
+	}
+
+	if resp := h.postJSON(t, "/api/runner/error", body); resp.StatusCode != 401 {
+		t.Fatalf("replayed report: want 401, got %d", resp.StatusCode)
 	}
 }
