@@ -70,6 +70,16 @@ func (h *Handler) TopUsers(c *fiber.Ctx) error {
 	})
 }
 
+// Queue is GET /api/stats/queue?project_id=. It reports how many jobs
+// GitHub has not started yet and how long the oldest has waited.
+func (h *Handler) Queue(c *fiber.Ctx) error {
+	q, err := h.Runtime.Store.Stats.Queue(c.UserContext(), time.Now().UTC(), c.Query("project_id"))
+	if err != nil {
+		return response.Internal(c, err)
+	}
+	return response.Success(c, q)
+}
+
 // Get is GET /api/stats?from=&to=&group_by=&project_id=.
 // Every param is optional: from/to default to the last 30 days,
 // group_by defaults to project, and project_id (the console's scope

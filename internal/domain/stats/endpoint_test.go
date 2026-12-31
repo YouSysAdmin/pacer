@@ -19,6 +19,7 @@ import (
 	jobmodel "github.com/yousysadmin/pacer/internal/models/job"
 	poolmodel "github.com/yousysadmin/pacer/internal/models/pool"
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
+	statsmodel "github.com/yousysadmin/pacer/internal/models/stats"
 	"github.com/yousysadmin/pacer/internal/testutil/runtimeutil"
 )
 
@@ -32,6 +33,7 @@ func newStatsApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	app.Get("/api/stats", h.Get)
 	app.Get("/api/stats/timeseries", h.Timeseries)
 	app.Get("/api/stats/top-users", h.TopUsers)
+	app.Get("/api/stats/queue", h.Queue)
 	return app, rt
 }
 
@@ -258,5 +260,61 @@ func TestStats_RejectsBadGroupBy(t *testing.T) {
 	}
 	if resp.StatusCode != 400 {
 		t.Fatalf("status: got %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestQueue(t *testing.T) {
+	app, rt := newStatsApp(t)
+	seedScopedJobs(t, rt)
+	if q := getJSON[statsmodel.Queue](t, app, "/api/stats/queue"); q.Waiting != 0 || q.Oldest != nil {
+		t.Fatalf("finished jobs do not wait: %+v", q)
+	}
+
+	now := time.Now().UTC()
+	for i, s := range []struct {
+		id, project string
+		status      jobmodel.Status
+		age         time.Duration
+		payload     string
+		ranOn       string
+	}{
+		{"queued", "p1", jobmodel.StatusQueued, 10 * time.Minute, "{}", ""},
+		{"registered", "p2", jobmodel.StatusRunning, 20 * time.Minute, `{"workflow_job":{"runner_name":null}}`, ""},
+		{"started", "p1", jobmodel.StatusRunning, time.Hour, "{}", "i-9"},
+		{"foreign", "p1", jobmodel.StatusRunning, time.Hour, `{"workflow_job":{"runner_name":"corp-7"}}`, ""},
+	} {
+		if err := rt.Store.Job.Put(t.Context(), &jobmodel.Job{
+			ID: s.id, GHJobID: int64(i + 1), GHRunID: 1, InstallationID: 1,
+			RepoFullName: "o/" + s.project, ProjectID: s.project, PoolID: "po-" + s.project,
+			Status: s.status, QueuedAt: now.Add(-s.age), Payload: []byte(s.payload),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if s.ranOn != "" {
+			if err := rt.Store.Job.BindRunnerInstance(t.Context(), s.id, s.ranOn); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	q := getJSON[statsmodel.Queue](t, app, "/api/stats/queue")
+	if q.Waiting != 2 || q.Oldest == nil || q.Oldest.ID != "registered" || q.Oldest.RepoFullName != "o/p2" {
+		t.Fatalf("all projects: %+v %+v", q, q.Oldest)
+	}
+	if w := q.Oldest.WaitSeconds; w < 1200 || w > 1230 {
+		t.Fatalf("wait: %d", w)
+	}
+	q = getJSON[statsmodel.Queue](t, app, "/api/stats/queue?project_id=p1")
+	if q.Waiting != 1 || q.Oldest == nil || q.Oldest.ID != "queued" {
+		t.Fatalf("scoped: %+v %+v", q, q.Oldest)
+	}
+}
+
+func TestQueue_StoreError(t *testing.T) {
+	app, rt := newStatsApp(t)
+	_ = rt.DB.Close()
+	resp, err := app.Test(httptest.NewRequest("GET", "/api/stats/queue", nil), -1)
+	if err != nil || resp.StatusCode != 500 {
+		t.Fatalf("want 500, got %v %v", resp, err)
 	}
 }

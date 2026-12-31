@@ -151,6 +151,7 @@ func registerRoutes(app *fiber.App, rt *env.Runtime) {
 	apiAuth.Get("/stats", sh.Get)
 	apiAuth.Get("/stats/timeseries", sh.Timeseries)
 	apiAuth.Get("/stats/top-users", sh.TopUsers)
+	apiAuth.Get("/stats/queue", sh.Queue)
 
 	// Audit log - read-only, paginated, time-windowed. Append-only.
 	// The prune endpoint is the only mutation path and it logs its

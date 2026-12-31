@@ -116,6 +116,11 @@ export const stats = {
     const q = statsWindow(window).toString()
     return call(`/api/stats/timeseries${q ? '?' + q : ''}`)
   },
+  // Jobs GitHub has not started yet and the longest wait among them.
+  queue: ({ projectID }: Pick<StatsWindowParams, 'projectID'> = {}) => {
+    const q = statsWindow({ projectID }).toString()
+    return call(`/api/stats/queue${q ? '?' + q : ''}`)
+  },
   // Top-N senders by job count over a window. Powers the "who runs
   // the most CI" panel on the stats page.
   topUsers: ({ limit, ...window }: StatsWindowParams & { limit?: number } = {}) => {

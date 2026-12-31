@@ -7,6 +7,7 @@ package stats
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"github.com/yousysadmin/pacer/internal/core/dbutil"
 	"time"
@@ -198,4 +199,40 @@ func nameCol(by statsmodel.GroupBy) string {
 		return "j.repo_full_name"
 	}
 	return "j.id" // unreachable, groupExpr would have rejected
+}
+
+// Queue counts the jobs GitHub has not started and names the oldest.
+//
+// 'running' alone does not mean started: it is also set when the
+// machine launched for the job registers. A job has started once a
+// runner is on record, or the payload names one pacer did not launch.
+func (s *Store) Queue(ctx context.Context, now time.Time, projectID string) (statsmodel.Queue, error) {
+	q := `
+        SELECT id, repo_full_name, queued_at, COUNT(*) OVER ()
+        FROM jobs
+        WHERE status IN ('queued','claimed','starting','running')
+          AND runner_instance_id IS NULL
+          AND (status != 'running'
+               OR COALESCE(json_extract(payload, '$.workflow_job.runner_name'), '') = '')`
+	var args []any
+	if projectID != "" {
+		q += "\n          AND project_id = ?"
+		args = append(args, projectID)
+	}
+	q += "\n        ORDER BY queued_at ASC LIMIT 1"
+
+	var (
+		out statsmodel.Queue
+		j   statsmodel.WaitingJob
+	)
+	err := s.db.QueryRowContext(ctx, q, args...).Scan(&j.ID, &j.RepoFullName, &j.QueuedAt, &out.Waiting)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	j.WaitSeconds = max(0, int64(now.Sub(j.QueuedAt).Seconds()))
+	out.Oldest = &j
+	return out, nil
 }

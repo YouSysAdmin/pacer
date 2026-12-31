@@ -18,6 +18,7 @@ import { useScopeStore } from '@/stores/scope'
 import PageHeader from '@/components/PageHeader.vue'
 import StatCard from '@/components/StatCard.vue'
 import BarChart, { type DayPoint } from './BarChart.vue'
+import { waitSub, waitValue, type QueueSnapshot } from './queueWait'
 
 interface Bucket {
   key: string
@@ -34,6 +35,7 @@ const WAITING = ['queued', 'claimed', 'starting']
 
 const inventory = ref({ projects: 0, repos: 0 })
 const queue = ref({ waiting: 0, running: 0 })
+const longestWait = ref<QueueSnapshot | null>(null)
 const liveLoading = ref(true)
 
 const spend = ref({
@@ -88,10 +90,12 @@ let liveFailed = false
 // actually waiting.
 async function refreshQueue() {
   try {
-    const [waiting, running] = await Promise.all([
+    const [waiting, running, wait] = await Promise.all([
       Promise.all(WAITING.map((s) => jobs.count({ status: s, projectID: scope.projectParam }))),
       jobs.count({ status: 'running', projectID: scope.projectParam }),
+      stats.queue({ projectID: scope.projectParam }),
     ])
+    longestWait.value = wait as QueueSnapshot
     queue.value = { waiting: waiting.reduce((a, b) => a + b, 0), running }
     liveFailed = false
   } catch (e) {
@@ -208,6 +212,12 @@ onUnmounted(() => {
           icon="queued"
           :value="String(queue.waiting)"
           sub="right now"
+        />
+        <StatCard
+          label="Longest wait"
+          icon="queued"
+          :value="waitValue(longestWait)"
+          :sub="waitSub(longestWait)"
         />
         <StatCard label="Running" icon="running" :value="String(queue.running)" sub="right now" />
         <StatCard

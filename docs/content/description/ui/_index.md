@@ -15,6 +15,8 @@ Screenshots below were captured against a development database with synthetic da
 
 Every page reserves a slot above the content for a red **system health** banner. When the background reaper or the startup IAM preflight reports a problem (missing `ec2:DescribeInstances`, a recovered panic, a DescribeInstances API error), the banner shows the failing component + the reason. The banner self-clears once the next clean reaper tick (≤60 s) succeeds. The banner polls `/api/health` every 30 s.
 
+The `queue` component appears when a job has waited for a runner longer than `alerts.queue_wait_minutes` (default 30) and clears once GitHub starts that job. The same event is logged once per job as a `WARN`: `queue monitor: job waits too long for a runner`.
+
 ## Sign in
 
 ![Sign in](screenshots/01-login.png)
@@ -27,7 +29,7 @@ The page disappears entirely when `auth.disabled: true` — the layout detects t
 
 ![Overview](screenshots/02-overview.png)
 
-The dashboard. Live tiles on the left refresh every 5 s and summarise the current pool state: how many projects you've configured, repos bound, jobs queued or starting, jobs running, and how many ended in `completed` vs `failed/reaped` over the visible window.
+The dashboard. Live tiles on the left refresh every 5 s and summarise the current pool state: how many projects you've configured, repos bound, jobs queued or starting, the longest time a job has been waiting for a runner, jobs running, and how many ended in `completed` vs `failed/reaped` over the visible window.
 
 The bar chart underneath plots **completed** (green) and **failed/reaped** (red) jobs day-by-day for the current month. The right-hand spend card refreshes every 60 s and ranks the top projects and repos by estimated spend (launch-time on-demand price × elapsed run time). Sub-cent runs are formatted with four decimals so they don't round to `$0.00`.
 

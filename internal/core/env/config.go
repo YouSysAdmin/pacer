@@ -27,6 +27,14 @@ type Config struct {
 	Logging   LoggingConfig   `mapstructure:"logging"`
 	Auth      AuthConfig      `mapstructure:"auth"`
 	Retention RetentionConfig `mapstructure:"retention"`
+	Alerts    AlertsConfig    `mapstructure:"alerts"`
+}
+
+// AlertsConfig sets when pacer raises its own health issues.
+type AlertsConfig struct {
+	// QueueWaitMinutes is how long a job may wait for a runner before
+	// the health banner says so. Default 30, 0 turns the check off.
+	QueueWaitMinutes int `mapstructure:"queue_wait_minutes"`
 }
 
 // RetentionConfig is the YAML default for DB-row retention. The
@@ -191,6 +199,7 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("retention.audit_days", 90)
 	v.SetDefault("retention.webhook_days", 7)
 	v.SetDefault("retention.job_log_days", 31)
+	v.SetDefault("alerts.queue_wait_minutes", 30)
 
 	if err := v.ReadInConfig(); err != nil {
 		if _, ok := errors.AsType[viper.ConfigFileNotFoundError](err); !ok {
@@ -261,6 +270,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Retention.WebhookDays < 1 {
 		return fmt.Errorf("retention.webhook_days must be >= 1 (got %d)", c.Retention.WebhookDays)
+	}
+	if c.Alerts.QueueWaitMinutes < 0 {
+		return fmt.Errorf("alerts.queue_wait_minutes must be >= 0 (got %d)", c.Alerts.QueueWaitMinutes)
 	}
 	switch c.Server.TLS.Mode {
 	case "", tlsutils.ModeNone, tlsutils.ModeManual, tlsutils.ModeSelf, tlsutils.ModeACME:

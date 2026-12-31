@@ -230,6 +230,8 @@ type StatsStore interface {
 	// projectID narrows the window to one project (totals included);
 	// empty means every project.
 	Rollup(ctx context.Context, by stats.GroupBy, from, to time.Time, projectID string) (stats.Totals, []stats.Bucket, error)
+	// Queue is a snapshot of the jobs GitHub has not started yet.
+	Queue(ctx context.Context, now time.Time, projectID string) (stats.Queue, error)
 	// TopUsers returns the top-N GitHub senders by job count over
 	// terminal-state jobs in [from, to). Used by the stats page's
 	// "who runs the most CI" panel. projectID narrows to one project;

@@ -48,6 +48,7 @@ func TestValidate_Rejections(t *testing.T) {
 		{"bad log format", func(c *Config) { c.Logging.Format = "yaml" }, "logging.format"},
 		{"missing db path", func(c *Config) { c.Database.Path = "" }, "database.path"},
 		{"zero audit days", func(c *Config) { c.Retention.AuditDays = 0 }, "retention.audit_days"},
+		{"negative queue wait", func(c *Config) { c.Alerts.QueueWaitMinutes = -1 }, "alerts.queue_wait_minutes"},
 		{"zero job log days", func(c *Config) { c.Retention.JobLogDays = 0 }, "retention.job_log_days"},
 		{"bad tls mode", func(c *Config) { c.Server.TLS.Mode = "magic" }, "server.tls.mode"},
 		{"short jwt secret", func(c *Config) { c.Auth.JWTSecret = "short" }, "at least 32"},

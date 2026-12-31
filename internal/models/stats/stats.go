@@ -85,3 +85,18 @@ type TopUsersResponse struct {
 	Limit  int          `json:"limit"`
 	Users  []UserBucket `json:"users"`
 }
+
+// Queue is a snapshot of the jobs GitHub has not started yet.
+type Queue struct {
+	Waiting int64 `json:"waiting"`
+	// Oldest is the job that has waited longest, nil when none waits.
+	Oldest *WaitingJob `json:"oldest"`
+}
+
+// WaitingJob identifies one waiting job.
+type WaitingJob struct {
+	ID           string    `json:"id"`
+	RepoFullName string    `json:"repo_full_name"`
+	QueuedAt     time.Time `json:"queued_at"`
+	WaitSeconds  int64     `json:"wait_seconds"`
+}

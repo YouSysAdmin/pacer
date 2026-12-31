@@ -217,6 +217,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 		bgWG.Go(func() { reaper.Run(bgCtx) })
 		redeliverer := orchestrator.NewRedeliverer(rt)
 		bgWG.Go(func() { redeliverer.Run(bgCtx) })
+		queueMonitor := orchestrator.NewQueueMonitor(rt)
+		bgWG.Go(func() { queueMonitor.Run(bgCtx) })
 	}
 	// Prune webhook_deliveries on a daily cadence even in UI-only
 	// dev so the table doesn't grow during ad-hoc curl tests against

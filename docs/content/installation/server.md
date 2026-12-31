@@ -85,6 +85,9 @@ retention:
   webhook_days: 7        # how many days webhook_deliveries are kept
   job_log_days: 31       # how many days a failed job keeps its captured log
 
+alerts:
+  queue_wait_minutes: 30 # health banner when a job waits longer for a runner, 0 = off
+
 auth:
   disabled: false        # true keeps the legacy pre-auth open behavior
   jwt_secret: <hex - generate with openssl rand -hex 32>
