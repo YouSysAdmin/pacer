@@ -168,7 +168,7 @@ auth:
 
 ### Env-var overrides
 
-Any config key can be overridden with `RUNNER_<UPPERCASE_DOTTED_KEY>`:
+Any config key can be overridden with `PACER_<UPPERCASE_DOTTED_KEY>`:
 
 ```bash
 PACER_GITHUB_WEBHOOK_SECRET=$(cat /run/secrets/gh-webhook) \
@@ -186,13 +186,16 @@ This is the recommended path for long-lived secrets — they don't have to live 
 └── gh-app.pem              # the GitHub App private key (mode 0400)
 
 /var/lib/pacer/
-└── state.db                # sqlite (created on first run)
+└── state.db                # sqlite (created on first run, mode 0600)
 ```
 
 Make sure the user that runs the tool can:
 
 - read both files in `/etc/pacer/`
 - read+write the directory in `/var/lib/pacer/`
+
+The database holds password hashes and live tokens, so on every start Pacer takes the group and other permissions off
+`state.db` and its `-wal` / `-shm` files. A backup job has to run as the same user or as root.
 
 ## 4. Run
 
@@ -377,6 +380,7 @@ deploy/k8s/
 ├── pvc.yaml                     # ReadWriteOnce, ~1Gi for SQLite
 ├── deployment.yaml
 ├── service.yaml
+├── networkpolicy.yaml           # only the ingress controller reaches the pod
 └── ingress.yaml                 # or HTTPRoute / LoadBalancer Service
 ```
 
@@ -444,6 +448,9 @@ data:
     server:
       addr: :3000
       public_url: https://pacer.example.com
+      # The addresses the ingress controller connects from. The pod CIDR
+      # is safe only together with the NetworkPolicy below.
+      trusted_proxies: [ 10.42.0.0/16 ]
       tls:
         mode: none                  # terminate at the Ingress / LoadBalancer
     aws:
@@ -628,6 +635,33 @@ spec:
                 port: { number: 80 }
 ```
 
+### NetworkPolicy
+
+Without it any pod can connect to Pacer directly and, when its address is in `trusted_proxies`, forge the client IP that
+the login limiter and the audit log use. The cluster's network plugin has to enforce policies.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pacer
+  namespace: pacer
+spec:
+  podSelector:
+    matchLabels:
+      app: pacer
+  policyTypes: [ Ingress ]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx   # your controller's namespace
+      ports:
+        - { protocol: TCP, port: 3000 }
+```
+
+An ALB with IP targets connects from the load balancer subnets, so use an `ipBlock` with them instead of the namespace.
+
 ### kustomization.yaml
 
 ```yaml
@@ -642,6 +676,7 @@ resources:
   - pvc.yaml
   - deployment.yaml
   - service.yaml
+  - networkpolicy.yaml
   - ingress.yaml
 images:
   - name: ghcr.io/yousysadmin/pacer
@@ -728,6 +763,12 @@ sibling subdomain and also with `auth.disabled: true`. Requests without browser 
 affected. If the console itself gets this `403`, the reverse proxy rewrites the `Host` header: open the console at the
 address in `server.public_url`, or make the proxy keep `Host`.
 
+### Timeouts
+
+Pacer drops a client that needs over 30 seconds to send a request, and closes a kept-alive connection after 2 minutes
+without one. Keep the idle timeout of the proxy in front **below 120 seconds** (an ALB has 60 by default). Otherwise it
+may reuse a connection that Pacer has just closed and answer with `502`.
+
 ## Auth posture
 
 When `auth.disabled: false`, the operator console is gated by a session cookie. The webhook from GitHub and the
@@ -735,12 +776,13 @@ callbacks from spawned runners stay HMAC-only regardless — they don't accept s
 
 ### First-start bootstrap
 
-On first start with `auth.local.enabled: true` and an empty `users` table, the tool mints one user with the email from
-`auth.local.email`. Its password is one of:
+When `auth.local.enabled: true` and no enabled user has a password, Pacer gives one to `auth.local.email` at startup, and
+creates that user if needed. This covers the first start as well as [break-glass recovery](#coexistence-with-local-auth).
+The password is one of:
 
 - **`auth.local.password`**, best set as `PACER_AUTH_LOCAL_PASSWORD` (12 to 72 bytes). Use this on Kubernetes, where the
-  distroless image has no shell to read a file with. It is read only when the user is created, so changing it later has
-  no effect.
+  distroless image has no shell to read a file with. It is read only in the case above, so changing it later has no
+  effect.
 - **A random password**, when that key is empty. Pacer writes it to `bootstrap-password` next to the database, readable
   only by the service user, and logs the file's path. The password itself is never logged:
 
@@ -752,10 +794,10 @@ sudo rm /var/lib/pacer/bootstrap-password   # after you saved it
 Pacer versions before this one printed the password to the log, where it **stays valid** as long as the log is kept. If
 other people can read those logs, reset the password as below.
 
-If you lose the password, wipe the row and restart to go through the same steps again:
+If you lose the password, clear it and restart to go through the same steps again:
 
 ```bash
-sqlite3 /var/lib/pacer/state.db "DELETE FROM users WHERE email = 'ops@example.com';"
+sqlite3 /var/lib/pacer/state.db "UPDATE users SET password_hash = NULL WHERE email = 'ops@example.com';"
 systemctl restart pacer
 ```
 
@@ -807,9 +849,19 @@ typos or outages fail fast instead of surfacing on the first sign-in.
 
 #### User provisioning
 
-On each sign-in, Pacer looks up the user first by the IdP's stable `sub` claim, then by email. If a local user with
-that email already exists, the row is linked to the IdP on first sign-in (so an existing local admin keeps their
-account). If neither matches, a new user row is created automatically.
+On each sign-in, Pacer looks up the user first by the issuer and its stable `sub` claim, then by email. If a local user
+with that email already exists, the row is linked to the IdP on first sign-in (so an existing local admin keeps their
+account), and **its local password is removed**. If neither matches, a new user row is created automatically.
+
+An account stays tied to its identity. When the IdP gives a freed address to another person, their sign-in is denied. If
+it is the same person with a new IdP account, clear the link and let them sign in again:
+
+```bash
+sqlite3 /path/to/pacer.db "UPDATE users SET oidc_issuer = NULL, oidc_subject = NULL WHERE email = 'person@example.com'"
+```
+
+After a move to another IdP (a new `auth.oidc.issuer`), accounts are linked again by email. Upgrade Pacer **before** such
+a move: links made by older versions have no issuer on record and are assigned to the one configured at the first start.
 
 The very first user provisioned (whether local-bootstrap or first OIDC sign-in) is set to `admin`; subsequent users
 default to `user`. Today the middleware is "in or out" — every authenticated user has full access — so the role
@@ -844,6 +896,10 @@ user it authenticates is admitted.
 When `auth.oidc.enabled: true`, `Validate()` auto-disables `auth.local.enabled` at startup. Local is only useful for *
 *first-time setup** (mint a bootstrap admin, log in, configure the rest) or **break-glass recovery** (flip the YAML and
 restart if the IdP is unreachable). Both methods are never simultaneously open in production.
+
+Accounts linked to the IdP have no local password. For break-glass recovery set `auth.oidc.enabled: false` and
+`auth.local.enabled: true`, restart, and take the password as in [First-start bootstrap](#first-start-bootstrap).
+`auth.local.email` must not name a disabled user. The password is removed again at the next start with OIDC on.
 
 #### Audit events
 
@@ -903,6 +959,20 @@ PACER_LOGGING_LEVEL=debug \
 PACER_LOGGING_FORMAT=text \
 ./bin/pacer serve --config /etc/pacer/config.yaml
 ```
+
+## Bindings and GitHub identities
+
+GitHub lets anybody take the name of a deleted or renamed repository or organization. Pacer therefore remembers the
+numeric GitHub id with the first webhook of each bound repository and of each org-scoped project, and drops events that
+carry the same name with another id (`job.identity_mismatch` in the audit log). If the new repository is really yours,
+unbind it and bind it again. For an organization, save the project with another org name and then with the right one.
+
+Unbinding a repository cancels its queued jobs. Jobs that already have a machine finish. The scope and the org of a
+project can only change while it has no queued or running jobs and no live instances, and a pool with live instances
+cannot be deleted.
+
+A machine whose job is over, and which no waiting job can use, is terminated after 10 minutes. After about a minute if
+its pool or project was disabled or its repository unbound.
 
 ## Network: ports and outbound paths
 

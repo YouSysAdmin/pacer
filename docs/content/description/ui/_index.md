@@ -77,7 +77,7 @@ The first input in the toolbar is a **free-text search** that hits every column 
 
 Above the table, the **Prune entries older than [period] [prune]** control deletes rows older than the selected window (1 / 7 / 15 / 30 / 90 / 180 days / 1 / 2 years). The button confirms with the absolute cutoff date and then deletes; the prune itself is recorded as an `audit.pruned` row (which by definition lands after its own cutoff and so survives).
 
-A **scheduled auto-prune** runs daily, governed by `retention.audit_days` (default 90 days) — see [Settings](#settings).
+A **scheduled auto-prune** runs daily, governed by `retention.audit_days` (default 90 days) — see [Settings](#settings). Every prune that removes something is recorded, and the records of prunes and retention changes are kept for a year, whatever window is chosen.
 
 ### Detail panel
 
