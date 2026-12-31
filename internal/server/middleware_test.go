@@ -5,9 +5,13 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -163,5 +167,66 @@ func TestRequireAuth_DisabledPassesThrough(t *testing.T) {
 	app.Get("/x", requireAuth(rt), func(c *fiber.Ctx) error { return c.SendStatus(200) })
 	if resp, _ := app.Test(httptest.NewRequest("GET", "/x", nil)); resp.StatusCode != 200 {
 		t.Fatalf("auth disabled: want 200, got %d", resp.StatusCode)
+	}
+}
+
+func TestServer_RejectsEncodedBodies(t *testing.T) {
+	rt := runtimeutil.NewRuntime(t, &env.Config{
+		GitHub: env.GitHubConfig{Disabled: true},
+		AWS:    env.AWSConfig{Disabled: true},
+		Auth:   env.AuthConfig{JWTSecret: strings.Repeat("k", 32), Local: env.AuthLocalConfig{Enabled: true}},
+	})
+
+	// The access log records the decoded length, so it shows whether
+	// anything inflated the body.
+	var logs bytes.Buffer
+	rt.Log = slog.New(slog.NewJSONHandler(&logs, nil))
+	srv, err := New(Options{Runtime: rt})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var gz bytes.Buffer
+	w := gzip.NewWriter(&gz)
+	_, _ = w.Write(make([]byte, 4*bodyLimit))
+	_ = w.Close()
+
+	for name, tc := range map[string]struct {
+		enc  []string
+		want int
+	}{
+		"gzip":             {[]string{"gzip"}, 415},
+		"stacked":          {[]string{"gzip, br"}, 415},
+		"second line":      {[]string{"identity", "gzip"}, 415},
+		"mixed case":       {[]string{"GZip"}, 415},
+		"identity":         {[]string{"identity"}, 400},
+		"no header at all": {nil, 400},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs.Reset()
+			req := httptest.NewRequest("POST", "/api/auth/login", bytes.NewReader(gz.Bytes()))
+			req.Header.Set("Content-Type", "application/json")
+			for _, e := range tc.enc {
+				req.Header.Add("Content-Encoding", e)
+			}
+
+			resp, err := srv.app.Test(req, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tc.want {
+				t.Fatalf("want %d, got %d: %s", tc.want, resp.StatusCode, body)
+			}
+
+			if tc.want == 415 && !strings.Contains(string(body), "compressed request bodies are not supported") {
+				t.Errorf("unexpected body: %s", body)
+			}
+
+			if strings.Contains(logs.String(), strconv.Itoa(4*bodyLimit)) {
+				t.Errorf("body was inflated: %s", logs.String())
+			}
+		})
 	}
 }

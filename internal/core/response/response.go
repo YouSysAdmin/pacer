@@ -58,6 +58,10 @@ func NotFound(c *fiber.Ctx, msg string) error {
 	return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": msg})
 }
 
+func UnsupportedMediaType(c *fiber.Ctx, msg string) error {
+	return c.Status(fiber.StatusUnsupportedMediaType).JSON(fiber.Map{"error": msg})
+}
+
 // Conflict is for state-conflict failures the operator can fix
 // themselves (FK constraint violations on delete, unique-key
 // collisions, etc.) - distinct from BadRequest (which connotes

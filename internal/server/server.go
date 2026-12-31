@@ -71,6 +71,8 @@ func New(opts Options) (*Server, error) {
 		app.Use(hstsHeader)
 	}
 
+	// Must stay above slogfiber, which calls c.Body() on every request.
+	app.Use(rejectEncodedBody)
 	app.Use(slogfiber.NewWithFilters(opts.Runtime.Log, accessLogFilters()...))
 
 	registerRoutes(app, opts.Runtime)

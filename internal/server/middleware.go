@@ -70,6 +70,21 @@ func requireAuth(rt *env.Runtime) fiber.Handler {
 	}
 }
 
+// rejectEncodedBody answers 415 to any compressed request body.
+// Fiber's c.Body() inflates by Content-Encoding with no output limit,
+// so bodyLimit alone does not bound memory. Every header line is
+// checked because Fiber honors the last one, not the first.
+func rejectEncodedBody(c *fiber.Ctx) error {
+	for _, v := range c.Request().Header.PeekAll(fiber.HeaderContentEncoding) {
+		enc := strings.TrimSpace(string(v))
+		if enc != "" && !strings.EqualFold(enc, "identity") {
+			return response.UnsupportedMediaType(c, "compressed request bodies are not supported")
+		}
+	}
+
+	return c.Next()
+}
+
 // extractToken pulls the session token from the cookie first, then
 // falls back to a Bearer header for CLI / curl callers.
 func extractToken(c *fiber.Ctx) string {
