@@ -56,12 +56,22 @@ type Reaper struct {
 	// gh answers what GitHub thinks of a job. nil disables the orphan
 	// sweep, and dead hosts then fail their job directly.
 	gh workflowJobFetcher
+	// runners removes registrations of dead hosts. nil skips it.
+	runners runnerDeleter
+}
+
+// runnerDeleter is the slice of the GitHub client that deregisters
+// runners.
+type runnerDeleter interface {
+	DeleteRunnerRepo(ctx context.Context, installationID int64, repoOwner, repoName string, runnerID int64) error
+	DeleteRunnerOrg(ctx context.Context, installationID int64, orgName string, runnerID int64) error
 }
 
 func NewReaper(rt *env.Runtime) *Reaper {
 	r := &Reaper{Runtime: rt}
 	if rt.GHApp != nil {
 		r.gh = rt.GHApp
+		r.runners = rt.GHApp
 	}
 	return r
 }
@@ -425,7 +435,7 @@ func (r *Reaper) markLost(ctx context.Context, i *instance.Instance, d deadState
 	// workflow_job, GitHub aborts it immediately on delete - the user
 	// sees the workflow fail in seconds rather than waiting on the
 	// ~10-min heartbeat timeout.
-	r.deleteGitHubRunner(ctx, i, j)
+	r.deleteGitHubRunner(ctx, i)
 
 	// Refine cost from the now-stamped terminated_at. Best-effort: a
 	// NULL price_per_hour leaves cost NULL.
@@ -572,7 +582,7 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 	// gives GitHub a clean abort signal so the workflow_job fails fast
 	// instead of relying on heartbeat timeout.
 	j := r.jobOnInstance(ctx, i)
-	r.deleteGitHubRunner(ctx, i, j)
+	r.deleteGitHubRunner(ctx, i)
 
 	if _, err := c.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
 		InstanceIds: []string{i.ID},
@@ -635,10 +645,17 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 // from GitHub all log + return without surfacing - the local cleanup
 // the caller already did is the authoritative pacer-side state.
 //
-// j may be nil when the caller couldn't fetch the job row. We'll skip
-// silently in that case rather than try to recover.
-func (r *Reaper) deleteGitHubRunner(ctx context.Context, i *instance.Instance, j *jobmodel.Job) {
-	if i.GHRunnerID == 0 || j == nil || r.Runtime.GHApp == nil {
+// The job looked up is the one the instance was LAUNCHED for, since the
+// runner registered with that job's repo and installation. An idle
+// host has no other job, and its runner still has to go.
+func (r *Reaper) deleteGitHubRunner(ctx context.Context, i *instance.Instance) {
+	if i.GHRunnerID == 0 || i.JobID == "" || r.runners == nil {
+		return
+	}
+	j, err := r.Runtime.Store.Job.Get(ctx, i.JobID)
+	if err != nil || j == nil {
+		slog.Warn("reaper: launch job lookup for runner-delete failed",
+			"instance_id", i.ID, "job_id", i.JobID, "err", err)
 		return
 	}
 	proj, err := r.Runtime.Store.Project.Get(ctx, j.ProjectID)
@@ -650,7 +667,7 @@ func (r *Reaper) deleteGitHubRunner(ctx context.Context, i *instance.Instance, j
 		return
 	}
 	if proj.Scope == projectmodel.ScopeOrg {
-		if err := r.Runtime.GHApp.DeleteRunnerOrg(ctx, j.InstallationID, proj.OrgName, i.GHRunnerID); err != nil {
+		if err := r.runners.DeleteRunnerOrg(ctx, j.InstallationID, proj.OrgName, i.GHRunnerID); err != nil {
 			slog.Warn("reaper: delete runner (org) failed",
 				"instance_id", i.ID, "gh_runner_id", i.GHRunnerID, "org", proj.OrgName, "err", err)
 		}
@@ -662,7 +679,7 @@ func (r *Reaper) deleteGitHubRunner(ctx context.Context, i *instance.Instance, j
 			"instance_id", i.ID, "repo", j.RepoFullName, "err", splitErr)
 		return
 	}
-	if err := r.Runtime.GHApp.DeleteRunnerRepo(ctx, j.InstallationID, owner, name, i.GHRunnerID); err != nil {
+	if err := r.runners.DeleteRunnerRepo(ctx, j.InstallationID, owner, name, i.GHRunnerID); err != nil {
 		slog.Warn("reaper: delete runner (repo) failed",
 			"instance_id", i.ID, "gh_runner_id", i.GHRunnerID, "repo", j.RepoFullName, "err", err)
 	}
