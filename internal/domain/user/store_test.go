@@ -47,3 +47,51 @@ func TestUser_Put_DuplicateEmailRejected(t *testing.T) {
 		t.Fatal("expected unique violation")
 	}
 }
+
+func TestUser_RevokeSessions(t *testing.T) {
+	s := NewStore(testutil.OpenTestDB(t))
+	ctx := t.Context()
+	for _, id := range []string{"u1", "u2"} {
+		if err := s.Put(ctx, &usermodel.User{ID: id, Email: id + "@example.com"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	version := func(id string) int {
+		t.Helper()
+		u, err := s.GetByID(ctx, id)
+		if err != nil || u == nil {
+			t.Fatalf("GetByID: %v %v", u, err)
+		}
+
+		return u.RefreshVersion
+	}
+
+	stale, err := s.GetByID(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The second call carries a version that is already revoked.
+	for range 2 {
+		if err := s.RevokeSessions(ctx, "u1", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if version("u1") != 1 || version("u2") != 0 {
+		t.Fatalf("versions: u1=%d u2=%d, want 1 and 0", version("u1"), version("u2"))
+	}
+
+	if err := s.Put(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+
+	if version("u1") != 1 {
+		t.Fatal("writing back a stale row revived revoked sessions")
+	}
+
+	if err := s.RevokeSessions(ctx, "missing", 0); err != nil {
+		t.Fatalf("unknown user: %v", err)
+	}
+}

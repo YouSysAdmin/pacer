@@ -110,7 +110,7 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 		return c.SendString(u.Email)
 	})
 	mint := func(id, email string) string {
-		tok, err := authenticator.CreateToken(secret, id, email, time.Hour)
+		tok, err := authenticator.CreateToken(secret, id, email, 0, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 	}
 
 	// Expired token.
-	expired, _ := authenticator.CreateToken(secret, "u-ok", "ok@example.com", -time.Minute)
+	expired, _ := authenticator.CreateToken(secret, "u-ok", "ok@example.com", 0, -time.Minute)
 	req = httptest.NewRequest("GET", "/x", nil)
 	req.AddCookie(&http.Cookie{Name: authdomain.SessionCookie, Value: expired})
 	if resp, _ = app.Test(req); resp.StatusCode != 401 {

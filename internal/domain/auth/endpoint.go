@@ -77,7 +77,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 
 	tok, err := authenticator.CreateToken(
 		h.Runtime.Config.Auth.JWTSecret,
-		u.ID, u.Email,
+		u.ID, u.Email, u.RefreshVersion,
 		sessionTTL(h.Runtime),
 	)
 	if err != nil {
@@ -94,13 +94,25 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	return response.Success(c, fiber.Map{"user": u})
 }
 
-// Logout clears the session cookie.
-// No server-side state to wipe - the JWT is stateless, so an attacker
-// who already exfiltrated a live cookie keeps that cookie valid until exp.
-// For an operator-console v1 that's an acceptable trade vs. running a
-// per-session deny-list.
+// Logout clears the session cookie and ends every session of the user,
+// on all devices, so a copied cookie stops working too.
+//
+// The route is open: a caller without a live session only gets the
+// cookie cleared.
 func (h *Handler) Logout(c *fiber.Ctx) error {
+	raw := SessionToken(c)
 	c.Cookie(buildSessionCookie(h.Runtime, "", -time.Hour))
+
+	claims, err := authenticator.ParseToken(h.Runtime.Config.Auth.JWTSecret, raw)
+	if err != nil {
+		return response.NoContent(c)
+	}
+
+	if err := h.Runtime.Store.User.RevokeSessions(c.UserContext(), claims.UserID, claims.RefreshVersion); err != nil {
+		return response.Internal(c, err)
+	}
+
+	slog.Info("auth: logout", "user_id", claims.UserID, "email", claims.Email)
 
 	return response.NoContent(c)
 }
@@ -121,6 +133,20 @@ func (h *Handler) Me(c *fiber.Ctx) error {
 	}
 
 	return response.Success(c, fiber.Map{"user": u})
+}
+
+// SessionToken pulls the session token from the cookie first, then
+// falls back to a Bearer header for CLI / curl callers.
+func SessionToken(c *fiber.Ctx) string {
+	if v := c.Cookies(SessionCookie); v != "" {
+		return v
+	}
+
+	if tok, ok := strings.CutPrefix(c.Get("Authorization"), "Bearer "); ok {
+		return tok
+	}
+
+	return ""
 }
 
 // UserLocalKey is the c.Locals slot the auth middleware writes the

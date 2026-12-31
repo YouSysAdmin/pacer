@@ -13,12 +13,16 @@ import (
 )
 
 // Claims is the minimal session payload.
-// Single-operator deploy --no org / scopes / refresh-version dance.
-// UserID + Email are enough to look the user up on every request.
+//
+// Email is the address the user signed in with. For SSO that is the
+// IdP's current value, which can differ from the stored user row.
+// RefreshVersion must equal the user's, so raising it there ends every
+// session issued before.
 type Claims struct {
-	UserID string    `json:"user_id"`
-	Email  string    `json:"email"`
-	Expiry time.Time `json:"expiry"`
+	UserID         string    `json:"user_id"`
+	Email          string    `json:"email"`
+	RefreshVersion int       `json:"refresh_version"`
+	Expiry         time.Time `json:"expiry"`
 }
 
 // Issuer + Audience pin session JWTs to this app. If the same
@@ -36,7 +40,7 @@ const (
 // CreateToken signs a session JWT for the given user.
 // TTL is the lifetime. A sensible value is 12h-24h for an operator console.
 // The secret comes from auth.jwt_secret in YAML (HS256).
-func CreateToken(secret, userID, email string, ttl time.Duration) (string, error) {
+func CreateToken(secret, userID, email string, refreshVersion int, ttl time.Duration) (string, error) {
 	if secret == "" {
 		return "", errors.New("jwt secret not configured")
 	}
@@ -45,6 +49,7 @@ func CreateToken(secret, userID, email string, ttl time.Duration) (string, error
 	claims := jwt.MapClaims{
 		"user_id": userID,
 		"email":   email,
+		"rv":      refreshVersion,
 		"iss":     jwtIssuer,
 		"aud":     jwtAudience,
 		"iat":     now.Unix(),
@@ -114,6 +119,9 @@ func ParseToken(secret, raw string) (*Claims, error) {
 		return nil, errors.New("invalid token user_id")
 	}
 
+	// Tokens minted before the claim existed read as version 0.
+	rv, _ := mc["rv"].(float64)
+
 	expRaw, ok := mc["exp"].(float64)
 	if !ok {
 		return nil, errors.New("invalid token exp")
@@ -124,8 +132,9 @@ func ParseToken(secret, raw string) (*Claims, error) {
 	}
 
 	return &Claims{
-		UserID: uid,
-		Email:  email,
-		Expiry: time.Unix(int64(expRaw), 0),
+		UserID:         uid,
+		Email:          email,
+		RefreshVersion: int(rv),
+		Expiry:         time.Unix(int64(expRaw), 0),
 	}, nil
 }

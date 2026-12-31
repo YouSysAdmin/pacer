@@ -107,7 +107,7 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 
 	tok, err := authenticator.CreateToken(
 		h.Runtime.Config.Auth.JWTSecret,
-		u.ID, u.Email,
+		u.ID, strings.ToLower(strings.TrimSpace(claims.Email)), u.RefreshVersion,
 		sessionTTL(h.Runtime),
 	)
 	if err != nil {

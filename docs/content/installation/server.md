@@ -744,6 +744,8 @@ systemctl restart pacer
 The session is a `pacer_session` cookie, `HttpOnly + SameSite=Strict + Secure` (when served over HTTPS), TTL =
 `auth.session_ttl` (default 12h). For `curl` callers, the same token is accepted via `Authorization: Bearer <token>`.
 
+**Signing out ends every session of that user**, on all devices, including copies of the cookie.
+
 ### Authorization tier
 
 v1 auth is **in or out**: every authenticated, non-disabled user has full access to every protected route. The
@@ -791,8 +793,15 @@ distinction is descriptive metadata only, kept on the schema for when role gatin
 
 Removing access:
 
-- Disable the user in the IdP — the next sign-in fails at the IdP.
-- Or disable the user inside Pacer — the next callback short-circuits with an access-denied page.
+- Take the user off `allowed_emails` / `allowed_domains` and restart — live sessions end too, since both lists are checked
+  on every request.
+- Disable the user in the IdP, or remove them from an allowed group — the next sign-in fails. Pacer does not hear about
+  it, so **a live session keeps working until `auth.session_ttl` runs out**.
+- To end a live session at once, disable the user in the database. This also blocks later sign-ins:
+
+  ```bash
+  sqlite3 /path/to/pacer.db "UPDATE users SET disabled = 1 WHERE email = 'person@example.com'"
+  ```
 
 #### Allowlist surface
 

@@ -41,7 +41,7 @@ func requireAuth(rt *env.Runtime) fiber.Handler {
 			return c.Next()
 		}
 
-		raw := extractToken(c)
+		raw := authdomain.SessionToken(c)
 		if raw == "" {
 			return response.Unauthorized(c, "authentication required")
 		}
@@ -64,6 +64,20 @@ func requireAuth(rt *env.Runtime) fiber.Handler {
 			return response.Unauthorized(c, "user not found or disabled")
 		}
 
+		if claims.RefreshVersion != u.RefreshVersion {
+			return response.Unauthorized(c, "session revoked")
+		}
+
+		// The allowlist can change while a session is live. Groups are
+		// only known at sign-in, so they are not checked here.
+		if rt.OIDC != nil {
+			if err := rt.OIDC.AdmitEmail(claims.Email); err != nil {
+				slog.Warn("auth: session no longer on the allowlist", "user_id", u.ID, "err", err, "client_ip", c.IP())
+
+				return response.Unauthorized(c, "session revoked")
+			}
+		}
+
 		c.Locals(authdomain.UserLocalKey, u)
 
 		return c.Next()
@@ -83,18 +97,4 @@ func rejectEncodedBody(c *fiber.Ctx) error {
 	}
 
 	return c.Next()
-}
-
-// extractToken pulls the session token from the cookie first, then
-// falls back to a Bearer header for CLI / curl callers.
-func extractToken(c *fiber.Ctx) string {
-	if v := c.Cookies(authdomain.SessionCookie); v != "" {
-		return v
-	}
-
-	if tok, ok := strings.CutPrefix(c.Get("Authorization"), "Bearer "); ok {
-		return tok
-	}
-
-	return ""
 }

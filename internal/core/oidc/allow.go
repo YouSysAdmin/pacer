@@ -25,39 +25,18 @@ import (
 // All-empty allowlists pass automatically - the IdP is the gate.
 func (p *Provider) Admit(c *Claims) error {
 	cfg := p.cfg
-	email := strings.ToLower(strings.TrimSpace(c.Email))
-
 	if cfg.RequireEmailVerified && !bool(c.EmailVerified) {
 		return fmt.Errorf("email_verified=false on id_token")
 	}
 
-	if len(cfg.AllowedEmails) > 0 {
-		if email == "" {
-			return fmt.Errorf("allowed_emails set but id_token has no email claim")
-		}
-
-		if !contains(cfg.AllowedEmails, email) {
-			return fmt.Errorf("email %q not on allowed_emails list", email)
-		}
-
-		// explicit-email match short-circuits other checks (operator
-		// listed this exact address, so admit regardless of domain/group).
-		return nil
+	if err := p.AdmitEmail(c.Email); err != nil {
+		return err
 	}
 
-	if len(cfg.AllowedDomains) > 0 {
-		if email == "" {
-			return fmt.Errorf("allowed_domains set but id_token has no email claim")
-		}
-
-		_, domain, found := strings.CutLast(email, "@")
-		if !found || domain == "" {
-			return fmt.Errorf("malformed email %q", email)
-		}
-
-		if !contains(cfg.AllowedDomains, domain) {
-			return fmt.Errorf("domain %q not on allowed_domains list", domain)
-		}
+	// explicit-email match short-circuits the group check (operator
+	// listed this exact address).
+	if len(cfg.AllowedEmails) > 0 {
+		return nil
 	}
 
 	if len(cfg.AllowedGroups) > 0 {
@@ -81,6 +60,43 @@ func (p *Provider) Admit(c *Claims) error {
 
 		if !matched {
 			return fmt.Errorf("none of user's groups %v overlap allowed_groups", groups)
+		}
+	}
+
+	return nil
+}
+
+// AdmitEmail checks the allowed_emails and allowed_domains legs alone.
+// The auth middleware repeats it on every request, so taking someone
+// off those lists ends their live session.
+func (p *Provider) AdmitEmail(email string) error {
+	cfg := p.cfg
+	email = strings.ToLower(strings.TrimSpace(email))
+
+	if len(cfg.AllowedEmails) > 0 {
+		if email == "" {
+			return fmt.Errorf("allowed_emails set but id_token has no email claim")
+		}
+
+		if !contains(cfg.AllowedEmails, email) {
+			return fmt.Errorf("email %q not on allowed_emails list", email)
+		}
+
+		return nil
+	}
+
+	if len(cfg.AllowedDomains) > 0 {
+		if email == "" {
+			return fmt.Errorf("allowed_domains set but id_token has no email claim")
+		}
+
+		_, domain, found := strings.CutLast(email, "@")
+		if !found || domain == "" {
+			return fmt.Errorf("malformed email %q", email)
+		}
+
+		if !contains(cfg.AllowedDomains, domain) {
+			return fmt.Errorf("domain %q not on allowed_domains list", domain)
 		}
 	}
 

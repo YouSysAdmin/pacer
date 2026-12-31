@@ -49,6 +49,9 @@ type UserStore interface {
 	List(ctx context.Context) ([]*user.User, error)
 	Count(ctx context.Context) (int, error)
 	TouchLastLogin(ctx context.Context, email string) error
+
+	// RevokeSessions ends every session issued at version.
+	RevokeSessions(ctx context.Context, id string, version int) error
 }
 
 type ProjectStore interface {

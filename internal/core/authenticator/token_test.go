@@ -15,7 +15,7 @@ import (
 const secret = "0123456789abcdef0123456789abcdef"
 
 func TestToken_RoundTrip(t *testing.T) {
-	raw, err := CreateToken(secret, "u1", "a@example.com", time.Hour)
+	raw, err := CreateToken(secret, "u1", "a@example.com", 0, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestToken_Rejections(t *testing.T) {
 		return jwt.MapClaims{"user_id": "u1", "email": "a@x", "iss": jwtIssuer, "aud": jwtAudience,
 			"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix()}
 	}
-	good, _ := CreateToken(secret, "u1", "a@x", time.Hour)
+	good, _ := CreateToken(secret, "u1", "a@x", 0, time.Hour)
 	cases := map[string]string{
 		"empty":         "",
 		"garbage":       "not.a.jwt",
@@ -78,7 +78,7 @@ func TestToken_Rejections(t *testing.T) {
 		t.Error("empty secret must be rejected")
 	}
 
-	if _, err := CreateToken("", "u", "e", time.Hour); err == nil {
+	if _, err := CreateToken("", "u", "e", 0, time.Hour); err == nil {
 		t.Error("CreateToken with empty secret must fail")
 	}
 }
@@ -88,5 +88,30 @@ func TestToken_AlgNoneRejected(t *testing.T) {
 	none := "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJ1c2VyX2lkIjoidTEiLCJpc3MiOiJwYWNlciIsImF1ZCI6InBhY2VyLXNlc3Npb24iLCJleHAiOjk5OTk5OTk5OTl9."
 	if _, err := ParseToken(secret, none); err == nil || !strings.Contains(err.Error(), "signing method") && !strings.Contains(err.Error(), "none") {
 		t.Fatalf("alg=none must be rejected, got %v", err)
+	}
+}
+
+func TestToken_RefreshVersion(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	raw, err := CreateToken(secret, "u1", "a@example.com", 7, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := ParseToken(secret, raw)
+	if err != nil || c.RefreshVersion != 7 {
+		t.Fatalf("want version 7, got %+v err=%v", c, err)
+	}
+
+	// A token minted before the claim existed.
+	old, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"user_id": "u1", "iss": jwtIssuer, "aud": jwtAudience, "exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c, err := ParseToken(secret, old); err != nil || c.RefreshVersion != 0 {
+		t.Fatalf("want version 0, got %+v err=%v", c, err)
 	}
 }

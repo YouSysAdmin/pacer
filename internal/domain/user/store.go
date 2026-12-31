@@ -69,6 +69,9 @@ func (s *Store) GetByOIDCSubject(ctx context.Context, sub string) (*usermodel.Us
 // Put upserts the user keyed by id. Empty PasswordHash / OIDCSubject
 // are stored as SQL NULL so the partial-unique index on oidc_subject
 // only fires for actually-linked users.
+//
+// refresh_version never goes down, so writing back a stale row cannot
+// revive revoked sessions.
 func (s *Store) Put(ctx context.Context, u *usermodel.User) error {
 	if u.CreatedAt.IsZero() {
 		u.CreatedAt = time.Now()
@@ -93,7 +96,7 @@ func (s *Store) Put(ctx context.Context, u *usermodel.User) error {
             role            = excluded.role,
             super_user      = excluded.super_user,
             disabled        = excluded.disabled,
-            refresh_version = excluded.refresh_version,
+            refresh_version = MAX(users.refresh_version, excluded.refresh_version),
             last_login_at   = excluded.last_login_at
     `,
 		u.ID, u.Email,
@@ -143,6 +146,16 @@ func (s *Store) Count(ctx context.Context) (int, error) {
 func (s *Store) TouchLastLogin(ctx context.Context, email string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE users SET last_login_at = ? WHERE email = ?`, time.Now().UTC(), email)
+
+	return err
+}
+
+// RevokeSessions ends every session issued at version. It is a no-op
+// when the user has moved on, so a revoked token cannot sign out the
+// sessions that replaced it.
+func (s *Store) RevokeSessions(ctx context.Context, id string, version int) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE users SET refresh_version = refresh_version + 1 WHERE id = ? AND refresh_version = ?`, id, version)
 
 	return err
 }
