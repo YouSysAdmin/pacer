@@ -38,6 +38,10 @@ server:
   # the public endpoint - an empty list rejects spoofed XFF headers
   # outright.
   #
+  # List every proxy on the way and only proxies. The client is the last
+  # address in the header that is not on this list, so prefer the load
+  # balancer's subnets to a whole private range.
+  #
   # trusted_proxies:
   #   - 10.0.0.0/8
   #   - 127.0.0.1

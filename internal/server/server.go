@@ -66,6 +66,9 @@ func New(opts Options) (*Server, error) {
 
 	app := fiber.New(fiberCfg)
 	app.Use(safeRecover)
+
+	// Must stay above everything that reads c.IP() or c.IPs().
+	app.Use(resolveClientIP(opts.Runtime.Config.Server.TrustedProxies))
 	app.Use(securityHeaders)
 	if tlsCfg != nil {
 		app.Use(hstsHeader)

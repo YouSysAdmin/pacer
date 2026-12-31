@@ -35,7 +35,7 @@ func registerRoutes(app *fiber.App, rt *env.Runtime) {
 		return c.JSON(fiber.Map{"status": "ok"})
 	})
 
-	api := app.Group("/api", noStoreCache)
+	api := app.Group("/api", noStoreCache, rejectCrossOrigin(rt.Config.Server.PublicURL))
 
 	// GitHub webhook ingest - HMAC-verified at the handler.
 	// Skipped when github.disabled=true (UI-only dev mode). GHApp is nil and

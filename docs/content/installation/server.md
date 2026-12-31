@@ -711,6 +711,22 @@ The list is strict: an `X-Forwarded-For` header from a non-listed peer is ignore
 process directly cannot spoof their source by setting the header themselves. Leave the list empty when the tool is
 the public endpoint.
 
+Proxies append to the header, so Pacer reads it from the right and takes the first address that is **not** on the list.
+That has two consequences:
+
+- List **every** proxy on the way. With Cloudflare in front of an ALB, add
+  [Cloudflare's ranges](https://www.cloudflare.com/ips/) next to the ALB subnets, otherwise the Cloudflare edge is
+  recorded as the client.
+- List **only** proxies. A client whose own address is on the list, such as a VPN user under `10.0.0.0/8`, is taken for
+  a proxy and can still forge the address in front of it. Prefer the load balancer's subnets to a whole private range.
+
+### Cross-origin requests
+
+State-changing `/api` requests that a browser sends from another origin are answered with `403`, including those from a
+sibling subdomain and also with `auth.disabled: true`. Requests without browser headers (GitHub, runners, `curl`) are not
+affected. If the console itself gets this `403`, the reverse proxy rewrites the `Host` header: open the console at the
+address in `server.public_url`, or make the proxy keep `Host`.
+
 ## Auth posture
 
 When `auth.disabled: false`, the operator console is gated by a session cookie. The webhook from GitHub and the
@@ -774,7 +790,9 @@ The legacy posture is still supported for private-network deployments:
 - Front the tool with a **reverse proxy that does auth** (Nginx + basic auth, oauth2-proxy, Caddy + forward auth).
 
 When `auth.disabled: true` the middleware short-circuits to no-op; the project / pool / repo / job / stats pages are
-open. Don't expose this configuration to the public Internet.
+open. Don't expose this configuration to the public Internet. Put a reverse proxy that only accepts Pacer's own host name
+in front of it: without one, a website can point its own domain at Pacer's private address (DNS rebinding) and then
+counts as the same origin.
 
 ### OIDC SSO
 

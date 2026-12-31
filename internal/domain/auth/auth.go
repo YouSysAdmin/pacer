@@ -10,7 +10,7 @@ package auth
 
 const (
 	// SessionCookie is the name of the httpOnly session cookie.
-	// Same-origin SPA + SameSite=Strict means we don't need CSRF
-	// protection in v1.
+	// It is SameSite=Strict. Sibling subdomains still send it, which
+	// server.rejectCrossOrigin covers.
 	SessionCookie = "pacer_session"
 )

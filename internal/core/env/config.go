@@ -145,7 +145,8 @@ type ServerConfig struct {
 	// address (the right answer for direct-internet exposure). Set this
 	// to your load-balancer / reverse-proxy CIDRs when terminating TLS
 	// upstream so the rate limiter, audit log, and slog access log all
-	// see the real client IP. Examples: ["127.0.0.1", "10.0.0.0/8",
+	// see the real client IP. List every proxy on the way and nothing
+	// else: the client is the last address not on this list. Examples: ["127.0.0.1", "10.0.0.0/8",
 	// "::1"].
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }

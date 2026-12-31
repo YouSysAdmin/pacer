@@ -11,7 +11,7 @@ data:
   # Placeholder. Overlay with a strategic-merge patch (see
   # overlays/example/configmap-patch.yaml) to set:
   #   - server.public_url
-  #   - server.trusted_proxies (cluster pod / service CIDRs;
+  #   - server.trusted_proxies (ingress controller addresses;
   #     required when an Ingress fronts the pod, otherwise every
   #     request looks like it came from the ingress pod's IP)
   #   - aws.region
