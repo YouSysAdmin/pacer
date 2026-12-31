@@ -56,6 +56,7 @@ func NewRuntime(t *testing.T, cfg *env.Config) *env.Runtime {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.db")
 	db := testutil.OpenTestDBAt(t, path)
+
 	return &env.Runtime{
 		Config: cfg,
 		DB:     database.Database(&dbWrapper{db: db, path: path}),

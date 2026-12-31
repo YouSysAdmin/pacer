@@ -62,8 +62,8 @@ const { form, hintFor, clearError } = usePoolDraft()
       />
       <template #hint>
         OS user on the spawned instance. Leave blank to run as root with
-        <code>RUNNER_ALLOW_RUNASROOT=1</code>; set to <code>admin</code> / <code>ec2-user</code> /
-        <code>ubuntu</code> when the AMI installs CI tooling per-user.
+        <code>RUNNER_ALLOW_RUNASROOT=1</code>, or set to <code>admin</code> /
+        <code>ec2-user</code> / <code>ubuntu</code> when the AMI installs CI tooling per-user.
       </template>
     </FormField>
   </div>

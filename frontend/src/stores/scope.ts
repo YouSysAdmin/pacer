@@ -6,8 +6,8 @@
 //
 // A FILTER, not a tenancy boundary - which is the difference from the
 // mailyard console this borrows its shape from. There, a project scopes
-// every request and "all projects" is not a state the app can be in;
-// here a project is a logical grouping, the API is global, and an
+// every request and "all projects" is not a state the app can be in.
+// Here a project is a logical grouping, the API is global, and an
 // operator watching the queue legitimately wants to see every project
 // at once. So null is a first-class value and the default.
 //
@@ -16,7 +16,7 @@
 //     exists in every scope, so it just refilters where the operator
 //     already is, rather than bouncing them to the dashboard.
 //   - Pages the scope cannot reach (Backup, Settings, Audit) are not
-//     hidden or disabled; they simply ignore it, and the switcher says
+//     hidden or disabled. They simply ignore it, and the switcher says
 //     so rather than pretending to apply.
 
 import { defineStore } from 'pinia'
@@ -88,7 +88,7 @@ export const useScopeStore = defineStore('scope', () => {
       // no obvious way back. Fall back to showing everything.
       if (currentId.value && !ps.some((p) => p.id === currentId.value)) set(null)
     } catch {
-      // The scope is a convenience; a failed list leaves the console
+      // The scope is a convenience. A failed list leaves the console
       // unscoped rather than blocking it. Pages surface their own
       // errors.
     } finally {

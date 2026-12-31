@@ -151,7 +151,7 @@ const liveHints = computed(() => {
   }
   for (const k of Object.keys(f.tags || {})) {
     if (isReservedTagKey(k)) {
-      h.tags = 'Tag keys starting with "gha:" are reserved; pick a different prefix'
+      h.tags = 'Tag keys starting with "gha:" are reserved, pick a different prefix'
       break
     }
   }

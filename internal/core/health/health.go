@@ -42,11 +42,13 @@ func (h *Health) Set(component, msg string) {
 	if component == "" {
 		return
 	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if prev, ok := h.issues[component]; ok && prev.Message == msg {
 		return
 	}
+
 	h.issues[component] = Issue{
 		Component: component,
 		Message:   msg,
@@ -71,9 +73,11 @@ func (h *Health) Snapshot() []Issue {
 	for _, i := range h.issues {
 		out = append(out, i)
 	}
+
 	slices.SortFunc(out, func(a, b Issue) int {
 		return cmp.Compare(a.Component, b.Component)
 	})
+
 	return out
 }
 
@@ -87,5 +91,6 @@ func (h *Health) Get(component string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+
 	return i.Message, true
 }

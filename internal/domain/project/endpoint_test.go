@@ -29,6 +29,7 @@ func newApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	h := &project.Handler{Runtime: rt}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Post("/api/projects", h.Create)
+
 	return app, rt
 }
 
@@ -41,6 +42,7 @@ func postJSON(t *testing.T, app *fiber.App, path string, body any) *http.Respons
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return resp
 }
 
@@ -50,6 +52,7 @@ func bodyText(t *testing.T, r *http.Response) string {
 	if _, err := buf.ReadFrom(r.Body); err != nil {
 		t.Fatalf("read body: %v", err)
 	}
+
 	return buf.String()
 }
 
@@ -69,6 +72,7 @@ func TestProjectCreate_RejectsReservedTagPrefix(t *testing.T) {
 		if resp.StatusCode != 400 {
 			t.Errorf("tags %v: want 400, got %d", tags, resp.StatusCode)
 		}
+
 		if !strings.Contains(bodyText(t, resp), "reserved") {
 			t.Errorf("tags %v: response should mention 'reserved'", tags)
 		}
@@ -95,6 +99,7 @@ func TestProjectCreate_OrgScopeRequiresOrgName(t *testing.T) {
 	if resp.StatusCode != 400 {
 		t.Fatalf("status: want 400, got %d", resp.StatusCode)
 	}
+
 	// Friendly label is "Org login". Message should mention it so the
 	// SPA's summary banner explains which field needs attention.
 	if !strings.Contains(bodyText(t, resp), "Org login") {
@@ -156,10 +161,12 @@ func TestProjectCreate_DefaultsToRepoScope(t *testing.T) {
 	if resp.StatusCode != 201 {
 		t.Fatalf("status: want 201, got %d (%s)", resp.StatusCode, bodyText(t, resp))
 	}
+
 	got, err := rt.Store.Project.GetByName(t.Context(), "demo")
 	if err != nil || got == nil {
 		t.Fatalf("GetByName: %v %v", got, err)
 	}
+
 	if got.Scope != "repo" {
 		t.Fatalf("default scope: want repo, got %q", got.Scope)
 	}
@@ -175,10 +182,12 @@ func TestProjectUpdate_OrgToRepoBlockedWhileJobsActive(t *testing.T) {
 	if err := rt.Store.Project.Put(ctx, pr); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Pool.Put(ctx, &poolmodel.Pool{ID: "po-1", ProjectID: "p-org", Name: "default", IsDefault: true,
 		AMIID: "ami-1", InstanceTypes: []string{"t3.small"}, SubnetIDs: []string{"s-1"}, MaxRuntimeMinutes: 60, MaxConcurrentRunners: 5}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Job.Put(ctx, &jobmodel.Job{ID: "j-1", GHJobID: 1, GHRunID: 1, InstallationID: 1,
 		RepoFullName: "octo/r", ProjectID: "p-org", PoolID: "po-1", Status: jobmodel.StatusRunning, Payload: []byte("{}")}); err != nil {
 		t.Fatal(err)
@@ -197,6 +206,7 @@ func TestProjectUpdate_OrgToRepoBlockedWhileJobsActive(t *testing.T) {
 	if err := rt.Store.Job.MarkCompleted(ctx, "j-1", time.Now()); err != nil {
 		t.Fatal(err)
 	}
+
 	req = httptest.NewRequest("PUT", "/api/projects/p-org", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = app.Test(req, -1)

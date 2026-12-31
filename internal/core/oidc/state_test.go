@@ -19,6 +19,7 @@ func TestState_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if out != in {
 		t.Fatalf("got %+v", out)
 	}
@@ -58,6 +59,7 @@ func TestAdmit(t *testing.T) {
 		if groups != nil {
 			raw["groups"] = groups
 		}
+
 		return &Claims{Subject: "sub", Email: email, EmailVerified: FlexBool(verified), Raw: raw}
 	}
 	cases := []struct {
@@ -94,9 +96,11 @@ func TestExtractGroups_Shapes(t *testing.T) {
 	if g := extractGroups(map[string]any{"g": []any{"a", 1, "b"}}, "g"); len(g) != 2 {
 		t.Fatalf("mixed slice: %v", g)
 	}
+
 	if g := extractGroups(map[string]any{"g": 42}, "g"); g != nil {
 		t.Fatalf("unsupported shape: %v", g)
 	}
+
 	if g := extractGroups(map[string]any{"g": "x"}, ""); g != nil {
 		t.Fatalf("empty claim name: %v", g)
 	}
@@ -106,12 +110,13 @@ func TestIssuerHost(t *testing.T) {
 	if h := admitProvider(Config{Issuer: "https://idp.example.com/realms/x"}).IssuerHost(); h != "idp.example.com" {
 		t.Fatal(h)
 	}
+
 	if h := admitProvider(Config{Issuer: "garbage"}).IssuerHost(); h != "garbage" {
 		t.Fatal(h)
 	}
 }
 
-// TestDisplayName: the operator's own name wins; without one the
+// TestDisplayName: the operator's own name wins. Without one the
 // button keeps saying exactly what it said before this existed, so
 // upgrading changes nothing for installs that do not set it.
 func TestDisplayName(t *testing.T) {

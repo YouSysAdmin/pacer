@@ -17,9 +17,11 @@ func TestNew_FailedFetchStillReturnsResolver(t *testing.T) {
 	if r == nil {
 		t.Fatal("New must never return nil")
 	}
+
 	if r.Latest() != "" {
 		t.Fatalf("expected empty cache, got %q", r.Latest())
 	}
+
 	if got := r.Resolve("2.300.0"); got != "2.300.0" {
 		t.Fatalf("pool pin must win: %q", got)
 	}

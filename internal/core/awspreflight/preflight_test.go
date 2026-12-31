@@ -42,13 +42,15 @@ func TestRun_AllOK_ClearsHealth(t *testing.T) {
 
 	api := &stubAPI{describeErr: &apiErr{code: "DryRunOperation", msg: "would succeed"}}
 
-	results := Run(context.Background(), api, h)
+	results := Run(t.Context(), api, h)
 	if len(results) != 1 {
 		t.Fatalf("want 1 result, got %d", len(results))
 	}
+
 	if !results[0].OK {
 		t.Errorf("describe result should be OK: reason=%q", results[0].Reason)
 	}
+
 	if _, ok := h.Get(healthComponent); ok {
 		t.Fatal("Health.preflight must be cleared on all-OK preflight")
 	}
@@ -58,14 +60,16 @@ func TestRun_DescribeUnauthorized_SetsHealth(t *testing.T) {
 	h := health.New()
 	api := &stubAPI{describeErr: &apiErr{code: "UnauthorizedOperation", msg: "denied"}}
 
-	results := Run(context.Background(), api, h)
+	results := Run(t.Context(), api, h)
 	if results[0].OK {
 		t.Fatal("Describe result should be failed")
 	}
+
 	msg, ok := h.Get(healthComponent)
 	if !ok {
 		t.Fatal("Health.preflight should be set on unauthorized")
 	}
+
 	if !strings.Contains(msg, "ec2:DescribeInstances") {
 		t.Fatalf("Health msg should name the failed action: %q", msg)
 	}
@@ -90,6 +94,7 @@ func TestInterpretDryRun_AllPaths(t *testing.T) {
 			if r.OK != c.wantOK {
 				t.Errorf("OK: want %v, got %v (reason=%q)", c.wantOK, r.OK, r.Reason)
 			}
+
 			if c.want != "" && !strings.Contains(r.Reason, c.want) {
 				t.Errorf("Reason should contain %q, got %q", c.want, r.Reason)
 			}
@@ -102,7 +107,7 @@ func TestRun_NilHealth_NoCrash(t *testing.T) {
 	// Health (or vice versa) must not crash. The results return is
 	// still authoritative.
 	api := &stubAPI{describeErr: &apiErr{code: "DryRunOperation"}}
-	results := Run(context.Background(), api, nil)
+	results := Run(t.Context(), api, nil)
 	if len(results) != 1 {
 		t.Fatalf("results len: %d", len(results))
 	}

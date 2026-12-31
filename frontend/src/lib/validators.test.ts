@@ -164,7 +164,7 @@ describe('notSelfHosted', () => {
   })
 })
 
-// The wrapper attaches .fields to thrown errors; tests fabricate the
+// The wrapper attaches .fields to thrown errors. Tests fabricate the
 // same shape on a plain Error to keep fieldErrorsFrom independent of
 // the ApiError class.
 function withFields(fields: unknown): Error {
@@ -188,13 +188,13 @@ describe('fieldErrorsFrom', () => {
       scope: 'scope must be one of: repo, org',
     })
   })
-  it("joins multiple errors on the same field with '; '", () => {
+  it("joins multiple errors on the same field with '. '", () => {
     const err = withFields([
       { field: 'name', rule: 'min', message: 'name must be at least 1' },
       { field: 'name', rule: 'max', message: 'name must be at most 128' },
     ])
     expect(fieldErrorsFrom(err)).toEqual({
-      name: 'name must be at least 1; name must be at most 128',
+      name: 'name must be at least 1. name must be at most 128',
     })
   })
   it('skips entries without a field key', () => {

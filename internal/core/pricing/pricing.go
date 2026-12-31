@@ -71,9 +71,12 @@ func New(ec2c *ec2.Client, pc *pricing.Client, region string) *Fetcher {
 func (f *Fetcher) AtLaunch(ctx context.Context, instanceType, az string, spot bool) (float64, string, error) {
 	if spot {
 		p, err := f.Spot(ctx, instanceType, az)
+
 		return p, ModelSpot, err
 	}
+
 	p, err := f.OnDemand(ctx, instanceType)
+
 	return p, ModelOnDemand, err
 }
 
@@ -85,13 +88,16 @@ func (f *Fetcher) OnDemand(ctx context.Context, instanceType string) (float64, e
 	if f.Pricing == nil {
 		return 0, fmt.Errorf("pricing client unavailable")
 	}
+
 	key := f.Region + "/" + instanceType
 
 	f.mu.Lock()
 	if e, ok := f.onDemandMem[key]; ok && time.Since(e.at) < onDemandTTL {
 		f.mu.Unlock()
+
 		return e.usdPerHour, nil
 	}
+
 	f.mu.Unlock()
 
 	location, err := regionToLocation(f.Region)
@@ -114,9 +120,11 @@ func (f *Fetcher) OnDemand(ctx context.Context, instanceType string) (float64, e
 	if err != nil {
 		return 0, fmt.Errorf("pricing GetProducts: %w", err)
 	}
+
 	if len(out.PriceList) == 0 {
 		return 0, fmt.Errorf("no on-demand price for %s in %s", instanceType, location)
 	}
+
 	usd, err := parseOnDemandPrice(out.PriceList[0])
 	if err != nil {
 		return 0, err
@@ -125,6 +133,7 @@ func (f *Fetcher) OnDemand(ctx context.Context, instanceType string) (float64, e
 	f.mu.Lock()
 	f.onDemandMem[key] = onDemandEntry{usdPerHour: usd, at: time.Now()}
 	f.mu.Unlock()
+
 	return usd, nil
 }
 
@@ -134,9 +143,11 @@ func (f *Fetcher) Spot(ctx context.Context, instanceType, az string) (float64, e
 	if f.EC2 == nil {
 		return 0, fmt.Errorf("ec2 client unavailable")
 	}
+
 	if az == "" {
 		return 0, fmt.Errorf("spot price needs an AZ")
 	}
+
 	out, err := f.EC2.DescribeSpotPriceHistory(ctx, &ec2.DescribeSpotPriceHistoryInput{
 		InstanceTypes:       []ec2types.InstanceType{ec2types.InstanceType(instanceType)},
 		ProductDescriptions: []string{"Linux/UNIX"},
@@ -147,13 +158,16 @@ func (f *Fetcher) Spot(ctx context.Context, instanceType, az string) (float64, e
 	if err != nil {
 		return 0, fmt.Errorf("spot price history: %w", err)
 	}
+
 	if len(out.SpotPriceHistory) == 0 {
 		return 0, fmt.Errorf("no spot price history for %s in %s", instanceType, az)
 	}
+
 	usd, err := strconv.ParseFloat(aws.ToString(out.SpotPriceHistory[0].SpotPrice), 64)
 	if err != nil {
 		return 0, fmt.Errorf("parse spot price: %w", err)
 	}
+
 	return usd, nil
 }
 
@@ -173,6 +187,7 @@ func parseOnDemandPrice(s string) (float64, error) {
 	if err := json.Unmarshal([]byte(s), &doc); err != nil {
 		return 0, fmt.Errorf("decode pricing payload: %w", err)
 	}
+
 	for _, term := range doc.Terms.OnDemand {
 		for _, dim := range term.PriceDimensions {
 			if v, ok := dim.PricePerUnit["USD"]; ok {
@@ -180,10 +195,12 @@ func parseOnDemandPrice(s string) (float64, error) {
 				if err != nil {
 					return 0, fmt.Errorf("parse USD price %q: %w", v, err)
 				}
+
 				return p, nil
 			}
 		}
 	}
+
 	return 0, fmt.Errorf("no USD on-demand term in pricing payload")
 }
 
@@ -196,6 +213,7 @@ func regionToLocation(region string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("no Pricing API location mapping for region %q", region)
 	}
+
 	return loc, nil
 }
 

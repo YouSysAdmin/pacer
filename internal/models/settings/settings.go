@@ -24,18 +24,19 @@ const KeyBootstrapAPIToken = "bootstrap_api_token"
 const (
 	KeyAuditRetentionDays   = "audit_retention_days"
 	KeyWebhookRetentionDays = "webhook_retention_days"
+
 	// KeyJobLogRetentionDays bounds how long a failed job's captured
 	// bootstrap log is kept. Clearing the log leaves the job row
 	// intact, so stats keep their history.
 	KeyJobLogRetentionDays = "job_log_retention_days"
 )
 
-// Setting is one row in the settings table. Value is opaque to the
-// store (semantics live in callers).
 // KeyWebhookScanSince is the RFC3339 time up to which every failed
 // webhook delivery is known to be settled.
 const KeyWebhookScanSince = "webhook_scan_since"
 
+// Setting is one row in the settings table. Value is opaque to the
+// store (semantics live in callers).
 type Setting struct {
 	Key       string    `json:"key"`
 	Value     string    `json:"value"`

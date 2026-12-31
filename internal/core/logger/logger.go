@@ -165,11 +165,13 @@ func (c *ColorHandler) Handle(_ context.Context, r slog.Record) error {
 	r.Attrs(func(a slog.Attr) bool {
 		a.Value = a.Value.Resolve()
 		writeAttr(&buf, c.attrKey(a), a.Value)
+
 		return true
 	})
 
 	buf.WriteString("\n")
 	_, err := c.output.Write(buf.Bytes())
+
 	return err
 }
 
@@ -180,6 +182,7 @@ func (c *ColorHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 	// Append new attrs
 	newHandler.attrs = append(append([]slog.Attr{}, c.attrs...), attrs...)
+
 	return &newHandler
 }
 
@@ -191,6 +194,7 @@ func (c *ColorHandler) WithGroup(name string) slog.Handler {
 	} else {
 		newHandler.group = name
 	}
+
 	return &newHandler
 }
 
@@ -199,6 +203,7 @@ func (c *ColorHandler) attrKey(a slog.Attr) string {
 	if c.group != "" {
 		return c.group + "." + a.Key
 	}
+
 	return a.Key
 }
 

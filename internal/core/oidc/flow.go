@@ -48,6 +48,7 @@ func (p *Provider) Authorize(jwtSecret []byte) (redirectURL, cookieValue string,
 		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
 		gooidc.Nonce(pay.Nonce),
 	)
+
 	return redirectURL, cookieValue, nil
 }
 
@@ -75,6 +76,7 @@ func (b *FlexBool) UnmarshalJSON(data []byte) error {
 	default:
 		return fmt.Errorf("email_verified: cannot decode %s as bool", data)
 	}
+
 	return nil
 }
 
@@ -87,6 +89,7 @@ func (p *Provider) Exchange(ctx context.Context, jwtSecret []byte, returnedState
 	if err != nil {
 		return nil, fmt.Errorf("state cookie: %w", err)
 	}
+
 	if pay.State == "" || pay.State != returnedState {
 		return nil, fmt.Errorf("state mismatch (CSRF guard)")
 	}
@@ -97,14 +100,17 @@ func (p *Provider) Exchange(ctx context.Context, jwtSecret []byte, returnedState
 	if err != nil {
 		return nil, fmt.Errorf("token exchange: %w", err)
 	}
+
 	rawID, ok := tok.Extra("id_token").(string)
 	if !ok || rawID == "" {
 		return nil, fmt.Errorf("id_token missing from token response")
 	}
+
 	idTok, err := p.verifier.Verify(ctx, rawID)
 	if err != nil {
 		return nil, fmt.Errorf("id_token verify: %w", err)
 	}
+
 	if idTok.Nonce != pay.Nonce {
 		return nil, fmt.Errorf("nonce mismatch")
 	}
@@ -113,12 +119,15 @@ func (p *Provider) Exchange(ctx context.Context, jwtSecret []byte, returnedState
 	if err := idTok.Claims(&c); err != nil {
 		return nil, fmt.Errorf("decode id_token claims: %w", err)
 	}
+
 	if err := idTok.Claims(&c.Raw); err != nil {
 		return nil, fmt.Errorf("decode raw claims: %w", err)
 	}
+
 	if c.Subject == "" {
 		return nil, fmt.Errorf("id_token has no sub claim")
 	}
+
 	return &c, nil
 }
 
@@ -130,6 +139,7 @@ func signState(p StatePayload, secret []byte, exp time.Time) string {
 	}, ".")
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(body))
+
 	return body + "." + hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -138,6 +148,7 @@ func verifyState(cookie string, secret []byte) (StatePayload, error) {
 	if len(parts) != 5 {
 		return StatePayload{}, fmt.Errorf("malformed cookie")
 	}
+
 	body := strings.Join(parts[:4], ".")
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(body))
@@ -145,19 +156,25 @@ func verifyState(cookie string, secret []byte) (StatePayload, error) {
 	got, err := hex.DecodeString(parts[4])
 	if err != nil {
 		slog.Debug("oidc: state cookie hex decode failed", "err", err)
+
 		return StatePayload{}, fmt.Errorf("bad signature")
 	}
+
 	if !hmac.Equal(want, got) {
 		slog.Debug("oidc: state cookie hmac mismatch")
+
 		return StatePayload{}, fmt.Errorf("bad signature")
 	}
+
 	exp, err := strconv.ParseInt(parts[3], 10, 64)
 	if err != nil {
 		return StatePayload{}, fmt.Errorf("bad expiry")
 	}
+
 	if time.Now().Unix() > exp {
 		return StatePayload{}, fmt.Errorf("expired (sit too long on IdP page?)")
 	}
+
 	return StatePayload{
 		State:        parts[0],
 		Nonce:        parts[1],
@@ -167,6 +184,7 @@ func verifyState(cookie string, secret []byte) (StatePayload, error) {
 
 func pkceChallenge(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
+
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
@@ -175,6 +193,7 @@ func randHex(n int) string {
 	if _, err := rand.Read(b); err != nil {
 		panic("oidc: crypto/rand failed: " + err.Error())
 	}
+
 	return hex.EncodeToString(b)
 }
 
@@ -183,5 +202,6 @@ func randURLB64(n int) string {
 	if _, err := rand.Read(b); err != nil {
 		panic("oidc: crypto/rand failed: " + err.Error())
 	}
+
 	return base64.RawURLEncoding.EncodeToString(b)
 }

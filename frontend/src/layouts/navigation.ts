@@ -2,7 +2,7 @@
 // Deferred Source License (DSL)
 // Pacer, Copyright (c) 2026 YouSysAdmin
 
-// The menu as data. AppSidebar renders this; nothing else reads it.
+// The menu as data. AppSidebar renders this. Nothing else reads it.
 // Icon names key into layouts/icons.ts.
 
 export interface NavEntry {

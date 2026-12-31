@@ -31,6 +31,7 @@ func (s *Store) Put(ctx context.Context, e *auditmodel.Entry) error {
 	if e.OccurredAt.IsZero() {
 		e.OccurredAt = time.Now()
 	}
+
 	e.OccurredAt = e.OccurredAt.UTC()
 	_, err := s.db.ExecContext(ctx, `
         INSERT INTO audit_log (id, actor_user_id, actor_email, action, target_type,
@@ -41,6 +42,7 @@ func (s *Store) Put(ctx context.Context, e *auditmodel.Entry) error {
 		dbutil.NullStr(e.TargetType), dbutil.NullStr(e.TargetID), dbutil.NullStr(e.Detail),
 		dbutil.NullStr(e.ClientIP), dbutil.NullStr(e.RequestID), e.OccurredAt,
 	)
+
 	return err
 }
 
@@ -53,9 +55,11 @@ func (s *Store) List(ctx context.Context, f auditmodel.ListFilter) ([]*auditmode
 	if limit <= 0 {
 		limit = 100
 	}
+
 	if limit > 1000 {
 		limit = 1000
 	}
+
 	q := auditSelect + where + " ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?"
 	args = append(args, limit, f.Offset)
 
@@ -63,7 +67,8 @@ func (s *Store) List(ctx context.Context, f auditmodel.ListFilter) ([]*auditmode
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 
 	var out []*auditmodel.Entry
 	for rows.Next() {
@@ -71,8 +76,10 @@ func (s *Store) List(ctx context.Context, f auditmodel.ListFilter) ([]*auditmode
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, e)
 	}
+
 	return out, rows.Err()
 }
 
@@ -83,6 +90,7 @@ func (s *Store) Count(ctx context.Context, f auditmodel.ListFilter) (int, error)
 	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_log"+where, args...).Scan(&n); err != nil {
 		return 0, err
 	}
+
 	return n, nil
 }
 
@@ -95,10 +103,12 @@ func (s *Store) DeleteOlderThan(ctx context.Context, cutoff time.Time) (int, err
 	if err != nil {
 		return 0, err
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return 0, err
 	}
+
 	return int(n), nil
 }
 
@@ -113,18 +123,22 @@ func buildAuditWhere(f auditmodel.ListFilter) (string, []any) {
 		clauses = append(clauses, "action = ?")
 		args = append(args, f.Action)
 	}
+
 	if f.Actor != "" {
 		clauses = append(clauses, "actor_email = ?")
 		args = append(args, f.Actor)
 	}
+
 	if f.TargetType != "" {
 		clauses = append(clauses, "target_type = ?")
 		args = append(args, f.TargetType)
 	}
+
 	if f.TargetID != "" {
 		clauses = append(clauses, "target_id = ?")
 		args = append(args, f.TargetID)
 	}
+
 	if f.Q != "" {
 		// Escape LIKE meta-chars so an operator pasting an IP
 		// (1.2.3.4) or a job ID with underscores doesn't get
@@ -141,17 +155,21 @@ func buildAuditWhere(f auditmodel.ListFilter) (string, []any) {
         )`)
 		args = append(args, needle, needle, needle, needle, needle, needle)
 	}
+
 	if !f.Since.IsZero() {
 		clauses = append(clauses, "occurred_at >= ?")
 		args = append(args, f.Since)
 	}
+
 	if !f.Until.IsZero() {
 		clauses = append(clauses, "occurred_at < ?")
 		args = append(args, f.Until)
 	}
+
 	if len(clauses) == 0 {
 		return "", args
 	}
+
 	return " WHERE " + strings.Join(clauses, " AND "), args
 }
 
@@ -165,6 +183,7 @@ func escapeLike(s string) string {
 		`%`, `\%`,
 		`_`, `\_`,
 	)
+
 	return r.Replace(s)
 }
 
@@ -175,6 +194,7 @@ func scanAudit(r interface{ Scan(...any) error }) (*auditmodel.Entry, error) {
 		&targetID, &detail, &clientIP, &reqID, &e.OccurredAt); err != nil {
 		return nil, err
 	}
+
 	e.ActorUserID = actor.String
 	e.ActorEmail = email.String
 	e.TargetType = targetType.String
@@ -182,5 +202,6 @@ func scanAudit(r interface{ Scan(...any) error }) (*auditmodel.Entry, error) {
 	e.Detail = detail.String
 	e.ClientIP = clientIP.String
 	e.RequestID = reqID.String
+
 	return &e, nil
 }

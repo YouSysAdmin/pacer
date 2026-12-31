@@ -33,6 +33,7 @@ func (s *Store) Get(ctx context.Context, fullName string) (*repomodel.Repo, erro
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return r, err
 }
 
@@ -40,11 +41,13 @@ func (s *Store) Put(ctx context.Context, r *repomodel.Repo) error {
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = time.Now()
 	}
+
 	r.CreatedAt = r.CreatedAt.UTC()
 	var maxConc any
 	if r.MaxConcurrentRunners != nil {
 		maxConc = *r.MaxConcurrentRunners
 	}
+
 	tags := dbutil.MustJSON(r.Tags)
 	_, err := s.db.ExecContext(ctx, `
         INSERT INTO repos (full_name, project_id, max_concurrent_runners, tags, created_at)
@@ -54,11 +57,13 @@ func (s *Store) Put(ctx context.Context, r *repomodel.Repo) error {
             max_concurrent_runners = excluded.max_concurrent_runners,
             tags = excluded.tags
     `, r.FullName, r.ProjectID, maxConc, string(tags), r.CreatedAt)
+
 	return err
 }
 
 func (s *Store) Delete(ctx context.Context, fullName string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM repos WHERE full_name = ?`, fullName)
+
 	return err
 }
 
@@ -75,20 +80,24 @@ func (s *Store) queryRepos(ctx context.Context, where string, args ...any) ([]*r
 	if where != "" {
 		q += " " + where
 	}
+
 	q += ` ORDER BY full_name`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 	var out []*repomodel.Repo
 	for rows.Next() {
 		r, err := scanRepo(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, r)
 	}
+
 	return out, rows.Err()
 }
 
@@ -97,6 +106,7 @@ func (s *Store) ConcurrentRunnerCount(ctx context.Context, fullName string) (int
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM jobs WHERE repo_full_name = ? AND status IN ('claimed','starting','running')`,
 		fullName).Scan(&n)
+
 	return n, err
 }
 
@@ -107,9 +117,12 @@ func scanRepo(r interface{ Scan(...any) error }) (*repomodel.Repo, error) {
 	if err := r.Scan(&rp.FullName, &rp.ProjectID, &maxConc, &tagsJSON, &rp.CreatedAt); err != nil {
 		return nil, err
 	}
+
 	if maxConc.Valid {
 		rp.MaxConcurrentRunners = new(int(maxConc.Int64))
 	}
+
 	dbutil.MustUnmarshalJSON(tagsJSON, &rp.Tags)
+
 	return &rp, nil
 }

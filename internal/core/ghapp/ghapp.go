@@ -63,6 +63,7 @@ func New(appID int64, privateKeyPath string) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read private key: %w", err)
 	}
+
 	block, _ := pem.Decode(raw)
 	if block == nil {
 		return nil, errors.New("private key: invalid PEM")
@@ -76,9 +77,10 @@ func New(appID int64, privateKeyPath string) (*Client, error) {
 		if !ok {
 			return nil, errors.New("private key: not RSA")
 		}
+
 		key = rk
 	} else {
-		return nil, fmt.Errorf("parse private key: pkcs1=%v pkcs8=%v", err, err2)
+		return nil, fmt.Errorf("parse private key: pkcs1=%w pkcs8=%w", err, err2)
 	}
 
 	return &Client{
@@ -100,6 +102,7 @@ func (c *Client) AppJWT() (string, error) {
 		Issuer:    strconv.FormatInt(c.appID, 10),
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+
 	return tok.SignedString(c.privateKey)
 }
 
@@ -116,11 +119,13 @@ func (c *Client) InstallationToken(ctx context.Context, installationID int64) (s
 	if t, ok := c.cachedTokenIfFresh(installationID); ok {
 		return t, nil
 	}
+
 	key := strconv.FormatInt(installationID, 10)
 	v, err, _ := c.sf.Do(key, func() (any, error) {
 		if t, ok := c.cachedTokenIfFresh(installationID); ok {
 			return t, nil
 		}
+
 		// The flight is shared by every concurrent caller, but this
 		// closure captures only the INITIATING caller's ctx - if that
 		// request is aborted (browser poll disconnects), its
@@ -130,11 +135,13 @@ func (c *Client) InstallationToken(ctx context.Context, installationID int64) (s
 		// client's 30s cap backstops it either way.
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
+
 		return c.fetchInstallationToken(fetchCtx, installationID)
 	})
 	if err != nil {
 		return "", err
 	}
+
 	return v.(string), nil
 }
 
@@ -145,6 +152,7 @@ func (c *Client) cachedTokenIfFresh(installationID int64) (string, bool) {
 	if !ok || time.Until(t.ExpiresAt) <= 5*time.Minute {
 		return "", false
 	}
+
 	return t.Token, true
 }
 
@@ -153,11 +161,13 @@ func (c *Client) fetchInstallationToken(ctx context.Context, installationID int6
 	if err != nil {
 		return "", err
 	}
+
 	url := fmt.Sprintf("%s/app/installations/%d/access_tokens", apiBase, installationID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("build installation-token request: %w", err)
 	}
+
 	req.Header.Set("Authorization", "Bearer "+appJWT)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -166,11 +176,14 @@ func (c *Client) fetchInstallationToken(ctx context.Context, installationID int6
 	if err != nil {
 		return "", fmt.Errorf("fetch installation token: %w", err)
 	}
-	defer resp.Body.Close()
+
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated {
 		body, _ := io.ReadAll(resp.Body)
+
 		return "", newAPIError("installation token", resp.StatusCode, resp.Status, body)
 	}
+
 	var out struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
@@ -182,6 +195,7 @@ func (c *Client) fetchInstallationToken(ctx context.Context, installationID int6
 	c.mu.Lock()
 	c.tokens[installationID] = &cachedToken{Token: out.Token, ExpiresAt: out.ExpiresAt}
 	c.mu.Unlock()
+
 	return out.Token, nil
 }
 
@@ -200,6 +214,7 @@ func (c *Client) fetchInstallationToken(ctx context.Context, installationID int6
 // group on personal accounts is id 1.
 func (c *Client) JITConfig(ctx context.Context, installationID int64, repoOwner, repoName, runnerName string, labels []string, runnerGroupID int) (string, int64, error) {
 	url := fmt.Sprintf("%s/repos/%s/%s/actions/runners/generate-jitconfig", apiBase, neturl.PathEscape(repoOwner), neturl.PathEscape(repoName))
+
 	return c.mintJITConfig(ctx, installationID, url, runnerName, labels, runnerGroupID)
 }
 
@@ -218,7 +233,9 @@ func (c *Client) JITConfigOrg(ctx context.Context, installationID int64, orgName
 	if runnerGroupID == 0 {
 		runnerGroupID = 1
 	}
+
 	url := fmt.Sprintf("%s/orgs/%s/actions/runners/generate-jitconfig", apiBase, neturl.PathEscape(orgName))
+
 	return c.mintJITConfig(ctx, installationID, url, runnerName, labels, runnerGroupID)
 }
 
@@ -233,6 +250,7 @@ func (c *Client) JITConfigOrg(ctx context.Context, installationID int64, orgName
 // cleanly, or GitHub purged it after its own timeout).
 func (c *Client) DeleteRunnerRepo(ctx context.Context, installationID int64, repoOwner, repoName string, runnerID int64) error {
 	url := fmt.Sprintf("%s/repos/%s/%s/actions/runners/%d", apiBase, neturl.PathEscape(repoOwner), neturl.PathEscape(repoName), runnerID)
+
 	return c.deleteRunner(ctx, installationID, url)
 }
 
@@ -240,6 +258,7 @@ func (c *Client) DeleteRunnerRepo(ctx context.Context, installationID int64, rep
 // when the project's scope is "org".
 func (c *Client) DeleteRunnerOrg(ctx context.Context, installationID int64, orgName string, runnerID int64) error {
 	url := fmt.Sprintf("%s/orgs/%s/actions/runners/%d", apiBase, neturl.PathEscape(orgName), runnerID)
+
 	return c.deleteRunner(ctx, installationID, url)
 }
 
@@ -248,10 +267,12 @@ func (c *Client) deleteRunner(ctx context.Context, installationID int64, url str
 	if err != nil {
 		return err
 	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, url, nil)
 	if err != nil {
 		return fmt.Errorf("build delete-runner request: %w", err)
 	}
+
 	req.Header.Set("Authorization", "Bearer "+instTok)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -260,12 +281,14 @@ func (c *Client) deleteRunner(ctx context.Context, installationID int64, url str
 	if err != nil {
 		return fmt.Errorf("delete runner: %w", err)
 	}
-	defer resp.Body.Close()
+
+	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
 	case http.StatusNoContent, http.StatusNotFound:
 		return nil
 	default:
 		body, _ := io.ReadAll(resp.Body)
+
 		return newAPIError("delete runner", resp.StatusCode, resp.Status, body)
 	}
 }
@@ -286,11 +309,13 @@ func (c *Client) WorkflowJob(ctx context.Context, installationID int64, repoOwne
 	if err != nil {
 		return nil, err
 	}
+
 	url := fmt.Sprintf("%s/repos/%s/%s/actions/jobs/%d", apiBase, neturl.PathEscape(repoOwner), neturl.PathEscape(repoName), jobID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build workflow-job request: %w", err)
 	}
+
 	req.Header.Set("Authorization", "Bearer "+instTok)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -299,14 +324,17 @@ func (c *Client) WorkflowJob(ctx context.Context, installationID int64, repoOwne
 	if err != nil {
 		return nil, fmt.Errorf("fetch workflow job: %w", err)
 	}
-	defer resp.Body.Close()
+
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read workflow job: %w", err)
 	}
+
 	if resp.StatusCode != http.StatusOK {
 		return nil, newAPIError("workflow job", resp.StatusCode, resp.Status, body)
 	}
+
 	return body, nil
 }
 
@@ -323,6 +351,7 @@ func (c *Client) mintJITConfig(ctx context.Context, installationID int64, url, r
 	if err != nil {
 		return "", 0, err
 	}
+
 	body, err := json.Marshal(map[string]any{
 		"name":            runnerName,
 		"runner_group_id": runnerGroupID,
@@ -332,10 +361,12 @@ func (c *Client) mintJITConfig(ctx context.Context, installationID int64, url, r
 	if err != nil {
 		return "", 0, fmt.Errorf("marshal jitconfig body: %w", err)
 	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return "", 0, fmt.Errorf("build jitconfig request: %w", err)
 	}
+
 	req.Header.Set("Authorization", "Bearer "+instTok)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -345,11 +376,14 @@ func (c *Client) mintJITConfig(ctx context.Context, installationID int64, url, r
 	if err != nil {
 		return "", 0, fmt.Errorf("jitconfig: %w", err)
 	}
-	defer resp.Body.Close()
+
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated {
 		b, _ := io.ReadAll(resp.Body)
+
 		return "", 0, newAPIError("jitconfig", resp.StatusCode, resp.Status, b)
 	}
+
 	var out struct {
 		EncodedJITConfig string `json:"encoded_jit_config"`
 		Runner           struct {
@@ -359,5 +393,6 @@ func (c *Client) mintJITConfig(ctx context.Context, installationID int64, url, r
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", 0, fmt.Errorf("decode jitconfig: %w", err)
 	}
+
 	return out.EncodedJITConfig, out.Runner.ID, nil
 }

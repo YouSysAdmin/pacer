@@ -46,6 +46,7 @@ func newHarness(t *testing.T) *harness {
 	h := &Handler{Runtime: rt}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Post("/api/webhook", h.Receive)
+
 	return &harness{app: app, rt: rt, handler: h}
 }
 
@@ -57,16 +58,19 @@ func (h *harness) post(t *testing.T, body []byte, headers map[string]string) *ht
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
+
 	resp, err := h.app.Test(req, -1)
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return resp
 }
 
 func sign(body []byte, secret string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
+
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -76,6 +80,7 @@ func bodyOf(t *testing.T, r *http.Response) string {
 	if err != nil {
 		t.Fatalf("read body: %v", err)
 	}
+
 	return string(b)
 }
 
@@ -89,6 +94,7 @@ func TestWebhook_RejectsBadSignature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	if resp.StatusCode != 401 {
 		t.Fatalf("status: want 401, got %d (%s)", resp.StatusCode, bodyOf(t, resp))
 	}
@@ -104,6 +110,7 @@ func TestWebhook_PingAcked(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
+
 	if !strings.Contains(bodyOf(t, resp), `"pong":true`) {
 		t.Fatal("response should contain pong:true")
 	}
@@ -126,12 +133,15 @@ func TestWebhook_EnqueuesQueuedJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
 	if len(jobs) != 1 {
 		t.Fatalf("want 1 job enqueued, got %d", len(jobs))
 	}
+
 	if jobs[0].Status != jobmodel.StatusQueued {
 		t.Fatalf("status: want queued, got %q", jobs[0].Status)
 	}
+
 	if jobs[0].PoolID != "po-1" {
 		t.Fatalf("pool_id: want po-1, got %q", jobs[0].PoolID)
 	}
@@ -155,6 +165,7 @@ func TestWebhook_NoPoolMatch_AuditedAndDropped(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
+
 	if !strings.Contains(bodyOf(t, resp), "no pool matches") {
 		t.Fatal("response should explain no-pool-match drop")
 	}
@@ -180,6 +191,7 @@ func TestWebhook_UnboundRepo_NoOrgFallback_Dropped(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
+
 	jobs, _ := h.rt.Store.Job.List(t.Context(), jobmodel.ListFilter{})
 	if len(jobs) != 0 {
 		t.Fatalf("unbound repo should not enqueue, got %d jobs", len(jobs))
@@ -199,10 +211,12 @@ func TestWebhook_OrgScopeFallback(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d (%s)", resp.StatusCode, bodyOf(t, resp))
 	}
+
 	jobs, _ := h.rt.Store.Job.List(t.Context(), jobmodel.ListFilter{})
 	if len(jobs) != 1 {
 		t.Fatalf("want 1 enqueued via org fallback, got %d", len(jobs))
 	}
+
 	if jobs[0].ProjectID != "p-org" {
 		t.Fatalf("project_id: want p-org, got %q", jobs[0].ProjectID)
 	}
@@ -220,13 +234,16 @@ func TestWebhook_DuplicateDeliveryDeduped(t *testing.T) {
 	if resp := h.post(t, body, headers); resp.StatusCode != 200 {
 		t.Fatalf("first post: %d", resp.StatusCode)
 	}
+
 	resp := h.post(t, body, headers)
 	if resp.StatusCode != 200 {
 		t.Fatalf("second post: want 200, got %d", resp.StatusCode)
 	}
+
 	if !strings.Contains(bodyOf(t, resp), "duplicate") {
 		t.Fatal("second delivery should report duplicate")
 	}
+
 	jobs, _ := h.rt.Store.Job.List(t.Context(), jobmodel.ListFilter{})
 	if len(jobs) != 1 {
 		t.Fatalf("dedup failed: %d jobs (want 1)", len(jobs))
@@ -250,9 +267,11 @@ func TestWebhook_ProjectDisabled_Dropped(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
+
 	if !strings.Contains(bodyOf(t, resp), "project disabled") {
 		t.Fatal("response should mention project disabled")
 	}
+
 	jobs, _ := h.rt.Store.Job.List(t.Context(), jobmodel.ListFilter{})
 	if len(jobs) != 0 {
 		t.Fatalf("disabled project should not enqueue, got %d", len(jobs))
@@ -279,10 +298,12 @@ func TestWebhook_InProgress_MarksQueuedJobRunning(t *testing.T) {
 	if resp.StatusCode != 204 {
 		t.Fatalf("in_progress: want 204, got %d", resp.StatusCode)
 	}
+
 	j, err := h.rt.Store.Job.GetByGHJobID(t.Context(), 4242)
 	if err != nil || j == nil {
 		t.Fatalf("GetByGHJobID: %v (job=%v)", err, j)
 	}
+
 	if j.Status != jobmodel.StatusRunning {
 		t.Fatalf("status: want running, got %q", j.Status)
 	}
@@ -316,6 +337,7 @@ func TestWebhook_LateInProgress_DoesNotResurrectTerminalJob(t *testing.T) {
 			case "reaped":
 				ghID = 9002
 			}
+
 			queued := workflowJobQueued("octocat/hello-world", ghID, []string{"self-hosted", "demo"})
 			if resp := h.post(t, queued, map[string]string{
 				"X-GitHub-Event":    "workflow_job",
@@ -323,10 +345,12 @@ func TestWebhook_LateInProgress_DoesNotResurrectTerminalJob(t *testing.T) {
 			}); resp.StatusCode != 200 {
 				t.Fatalf("enqueue: %d", resp.StatusCode)
 			}
+
 			j, _ := h.rt.Store.Job.GetByGHJobID(ctx, ghID)
 			if j == nil {
 				t.Fatal("job not enqueued")
 			}
+
 			if err := tc.mark(j.ID); err != nil {
 				t.Fatalf("mark %s: %v", tc.name, err)
 			}
@@ -339,6 +363,7 @@ func TestWebhook_LateInProgress_DoesNotResurrectTerminalJob(t *testing.T) {
 			if resp.StatusCode != 204 {
 				t.Fatalf("late in_progress: want 204, got %d", resp.StatusCode)
 			}
+
 			got, _ := h.rt.Store.Job.GetByGHJobID(ctx, ghID)
 			if got.Status != tc.want {
 				t.Fatalf("late in_progress resurrected job: want %q, got %q", tc.want, got.Status)
@@ -358,6 +383,7 @@ func TestWebhook_ManualRedeliver_FreshGUID_DroppedAsDuplicate(t *testing.T) {
 	}); resp.StatusCode != 200 {
 		t.Fatalf("first post: %d", resp.StatusCode)
 	}
+
 	// Manual "Redeliver" from the GitHub App UI mints a fresh delivery
 	// GUID, so delivery-id dedup does not catch it.
 	resp := h.post(t, body, map[string]string{
@@ -367,9 +393,11 @@ func TestWebhook_ManualRedeliver_FreshGUID_DroppedAsDuplicate(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("redeliver: want 200 logical drop, got %d (%s)", resp.StatusCode, bodyOf(t, resp))
 	}
+
 	if !strings.Contains(bodyOf(t, resp), "duplicate") {
 		t.Fatal("redeliver should report duplicate")
 	}
+
 	jobs, _ := h.rt.Store.Job.List(t.Context(), jobmodel.ListFilter{})
 	if len(jobs) != 1 {
 		t.Fatalf("redeliver double-enqueued: %d jobs (want 1)", len(jobs))
@@ -403,6 +431,7 @@ func workflowJobAction(action, repoFullName string, ghJobID int64, conclusion st
 		"sender":       map[string]any{"login": "octocat"},
 	}
 	b, _ := json.Marshal(payload)
+
 	return b
 }
 
@@ -428,6 +457,7 @@ func workflowJobQueued(repoFullName string, ghJobID int64, labels []string) []by
 		"sender":       map[string]any{"login": "octocat"},
 	}
 	b, _ := json.Marshal(payload)
+
 	return b
 }
 
@@ -439,6 +469,7 @@ func seedRepoBoundProject(t *testing.T, rt *env.Runtime, projID, projName, repoF
 	}); err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
+
 	if err := rt.Store.Pool.Put(ctx, &poolmodel.Pool{
 		ID: poolID, ProjectID: projID, Name: poolName, IsDefault: isDefault, Priority: 100,
 		AMIID: "ami-test", InstanceTypes: []string{"t3.large"},
@@ -448,6 +479,7 @@ func seedRepoBoundProject(t *testing.T, rt *env.Runtime, projID, projName, repoF
 	}); err != nil {
 		t.Fatalf("seed pool: %v", err)
 	}
+
 	if err := rt.Store.Repo.Put(ctx, &repomodel.Repo{
 		FullName: repoFullName, ProjectID: projID,
 	}); err != nil {
@@ -463,6 +495,7 @@ func seedOrgScopedProject(t *testing.T, rt *env.Runtime, projID, projName, orgLo
 	}); err != nil {
 		t.Fatalf("seed org project: %v", err)
 	}
+
 	if err := rt.Store.Pool.Put(ctx, &poolmodel.Pool{
 		ID: poolID, ProjectID: projID, Name: poolName, IsDefault: true, Priority: 100,
 		AMIID: "ami-test", InstanceTypes: []string{"t3.large"},
@@ -485,6 +518,7 @@ func TestWebhook_LateCompleted_DoesNotOverwriteReapedJob(t *testing.T) {
 	}); resp.StatusCode != 200 {
 		t.Fatalf("enqueue: %d", resp.StatusCode)
 	}
+
 	j, _ := h.rt.Store.Job.GetByGHJobID(ctx, ghID)
 	if err := h.rt.Store.Job.MarkReaped(ctx, j.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
@@ -498,6 +532,7 @@ func TestWebhook_LateCompleted_DoesNotOverwriteReapedJob(t *testing.T) {
 		if resp.StatusCode != 204 {
 			t.Fatalf("late completed(%s): want 204, got %d", conclusion, resp.StatusCode)
 		}
+
 		got, _ := h.rt.Store.Job.GetByGHJobID(ctx, ghID)
 		if got.Status != jobmodel.StatusReaped {
 			t.Fatalf("late completed(%s) overwrote reaped: %q", conclusion, got.Status)
@@ -514,6 +549,7 @@ func workflowJobOnRunner(action, repoFullName string, ghJobID int64, conclusion,
 	wj["runner_id"] = 77
 	wj["runner_name"] = runnerName
 	b, _ := json.Marshal(payload)
+
 	return b
 }
 
@@ -529,9 +565,11 @@ func seedRunningJob(t *testing.T, h *harness, jobID, instID string, ghJobID int6
 	}); err != nil {
 		t.Fatalf("Job.Put %s: %v", jobID, err)
 	}
+
 	if err := h.rt.Store.Job.StampSpawn(ctx, jobID, instID, "hash-"+jobID, "tok-"+jobID); err != nil {
 		t.Fatalf("StampSpawn %s: %v", jobID, err)
 	}
+
 	if err := h.rt.Store.Instance.Put(ctx, &instancemodel.Instance{
 		ID: instID, JobID: jobID, ProjectID: "p-1", PoolID: "po-1",
 		State: instancemodel.StateRunning, LaunchedAt: time.Now().UTC(),
@@ -563,14 +601,17 @@ func TestWebhook_InProgress_RebindsJobToTheRunnerThatTookIt(t *testing.T) {
 	if err != nil || a == nil {
 		t.Fatalf("Get job-A: %v", err)
 	}
+
 	if a.RunnerInstanceID != "i-bbb" {
 		t.Fatalf("job-A must record the runner that took it: want i-bbb, got %q", a.RunnerInstanceID)
 	}
+
 	// The launch pairing is untouched: it is how the machine's own
 	// callbacks find their row, and what the job's cost is billed on.
 	if a.InstanceID != "i-aaa" {
 		t.Fatalf("job-A launch pairing must stay i-aaa, got %q", a.InstanceID)
 	}
+
 	if a.Status != jobmodel.StatusRunning {
 		t.Fatalf("job-A status: want running, got %q", a.Status)
 	}
@@ -579,6 +620,7 @@ func TestWebhook_InProgress_RebindsJobToTheRunnerThatTookIt(t *testing.T) {
 	if err != nil || inst == nil {
 		t.Fatalf("Get i-bbb: %v", err)
 	}
+
 	if inst.JobID != "job-B" {
 		t.Fatalf("instances.job_id must stay the launch pairing: want job-B, got %q", inst.JobID)
 	}
@@ -588,13 +630,16 @@ func TestWebhook_InProgress_RebindsJobToTheRunnerThatTookIt(t *testing.T) {
 	if err != nil || onB == nil {
 		t.Fatalf("GetByInstanceID i-bbb: %v (job=%v)", err, onB)
 	}
+
 	if onB.ID != "job-A" {
 		t.Fatalf("job on i-bbb: want job-A, got %q", onB.ID)
 	}
+
 	onA, err := h.rt.Store.Job.GetByInstanceID(ctx, "i-aaa")
 	if err != nil {
 		t.Fatalf("GetByInstanceID i-aaa: %v", err)
 	}
+
 	if onA != nil {
 		t.Fatalf("nothing runs on i-aaa yet, got %q", onA.ID)
 	}
@@ -620,6 +665,7 @@ func TestWebhook_RebindIsAuditedAndSkippedWhenAlreadyCorrect(t *testing.T) {
 	if n := countAudit(t, h, auditmodel.ActionJobRunnerRebound); n != 1 {
 		t.Fatalf("crossed runner must audit a rebind, got %d", n)
 	}
+
 	b, _ := h.rt.Store.Job.Get(ctx, "job-B")
 	if b.RunnerInstanceID != "i-aaa" {
 		t.Fatalf("job-B ran on: want i-aaa, got %q", b.RunnerInstanceID)
@@ -641,6 +687,7 @@ func TestWebhook_ForeignRunnerLeavesBindingAlone(t *testing.T) {
 			t.Fatalf("runner %q: nothing should be recorded, got %q", name, j.RunnerInstanceID)
 		}
 	}
+
 	if n := countAudit(t, h, auditmodel.ActionJobRunnerRebound); n != 0 {
 		t.Fatalf("foreign runner must not audit a rebind, got %d", n)
 	}
@@ -652,5 +699,6 @@ func countAudit(t *testing.T, h *harness, action string) int {
 	if err != nil {
 		t.Fatalf("Audit.Count: %v", err)
 	}
+
 	return n
 }

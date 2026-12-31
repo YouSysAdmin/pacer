@@ -44,9 +44,11 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if !h.Runtime.Config.Auth.Local.Enabled {
 		return response.BadRequest(c, "local login is disabled")
 	}
+
 	in, err := validation.BindAndValidate[loginInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
 
@@ -54,6 +56,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	// Run the bcrypt verify on every leg (including unknown email or
 	// disabled account) so response timing does not leak which leg
 	// failed.
@@ -62,10 +65,13 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if u == nil || u.Disabled {
 		_ = authenticator.VerifyDummyPassword(in.Password)
 		h.auditLoginFailed(c, in.Email, "unknown_or_disabled")
+
 		return response.Unauthorized(c, "invalid credentials")
 	}
+
 	if !authenticator.VerifyPassword(u.PasswordHash, in.Password) {
 		h.auditLoginFailed(c, in.Email, "bad_password")
+
 		return response.Unauthorized(c, "invalid credentials")
 	}
 
@@ -82,7 +88,9 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if err := h.Runtime.Store.User.TouchLastLogin(c.UserContext(), u.Email); err != nil {
 		slog.Warn("auth: touch last login failed", "email", u.Email, "err", err)
 	}
+
 	slog.Info("auth: login", "user_id", u.ID, "email", u.Email)
+
 	return response.Success(c, fiber.Map{"user": u})
 }
 
@@ -93,6 +101,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 // per-session deny-list.
 func (h *Handler) Logout(c *fiber.Ctx) error {
 	c.Cookie(buildSessionCookie(h.Runtime, "", -time.Hour))
+
 	return response.NoContent(c)
 }
 
@@ -105,10 +114,12 @@ func (h *Handler) Me(c *fiber.Ctx) error {
 	if h.Runtime.Config.Auth.Disabled {
 		return response.Success(c, fiber.Map{"auth_disabled": true})
 	}
+
 	u, ok := c.Locals(UserLocalKey).(*usermodel.User)
 	if !ok || u == nil {
 		return response.Unauthorized(c, "not authenticated")
 	}
+
 	return response.Success(c, fiber.Map{"user": u})
 }
 
@@ -125,6 +136,7 @@ func (h *Handler) Info(c *fiber.Ctx) error {
 	if cfg.Disabled {
 		return response.Success(c, fiber.Map{"auth_disabled": true})
 	}
+
 	out := fiber.Map{
 		"local_enabled": cfg.Local.Enabled,
 		"oidc_enabled":  cfg.OIDC.Enabled,
@@ -132,6 +144,7 @@ func (h *Handler) Info(c *fiber.Ctx) error {
 	if h.Runtime.OIDC != nil {
 		out["oidc_label"] = h.Runtime.OIDC.DisplayName()
 	}
+
 	return response.Success(c, out)
 }
 
@@ -159,10 +172,12 @@ func sessionTTL(rt *env.Runtime) time.Duration {
 	if rt.Config.Auth.SessionTTL == "" {
 		return 12 * time.Hour
 	}
+
 	d, err := time.ParseDuration(rt.Config.Auth.SessionTTL)
 	if err != nil || d <= 0 {
 		return 12 * time.Hour
 	}
+
 	return d
 }
 

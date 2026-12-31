@@ -37,6 +37,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if err != nil {
 		return response.BadRequest(c, "limit: "+err.Error())
 	}
+
 	offset, err := parsePositiveInt(c.Query("offset"), 0, 1<<30)
 	if err != nil {
 		return response.BadRequest(c, "offset: "+err.Error())
@@ -58,13 +59,16 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	total, err := h.Runtime.Store.Audit.Count(c.UserContext(), f)
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if entries == nil {
 		entries = []*auditmodel.Entry{}
 	}
+
 	return response.Success(c, fiber.Map{
 		"entries": entries,
 		"total":   total,
@@ -82,18 +86,23 @@ func parseWindow(sinceS, untilS string) (time.Time, time.Time, error) {
 		if err != nil {
 			return time.Time{}, time.Time{}, err
 		}
+
 		since = t
 	}
+
 	if untilS != "" {
 		t, err := parseTime(untilS)
 		if err != nil {
 			return time.Time{}, time.Time{}, err
 		}
+
 		until = t
 	}
+
 	if !since.IsZero() && !until.IsZero() && !until.After(since) {
 		return time.Time{}, time.Time{}, errMsg("until must be after since")
 	}
+
 	return since, until, nil
 }
 
@@ -101,9 +110,11 @@ func parseTime(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UTC(), nil
 	}
+
 	if t, err := time.Parse("2006-01-02", s); err == nil {
 		return t.UTC(), nil
 	}
+
 	return time.Time{}, errMsg("invalid time " + s + " (expected RFC3339 or YYYY-MM-DD)")
 }
 
@@ -111,16 +122,20 @@ func parsePositiveInt(s string, fallback, max int) (int, error) {
 	if s == "" {
 		return fallback, nil
 	}
+
 	n, err := strconv.Atoi(s)
 	if err != nil {
 		return 0, errMsg("not an integer: " + s)
 	}
+
 	if n < 0 {
 		return 0, errMsg("must be >= 0")
 	}
+
 	if n > max {
 		return max, nil
 	}
+
 	return n, nil
 }
 
@@ -156,6 +171,7 @@ func (h *Handler) Prune(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[pruneInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
 
@@ -198,5 +214,6 @@ func actorFromLocals(c *fiber.Ctx) (email, userID string) {
 	if u, ok := c.Locals(authdomain.UserLocalKey).(*usermodel.User); ok && u != nil {
 		return u.Email, u.ID
 	}
+
 	return "", ""
 }

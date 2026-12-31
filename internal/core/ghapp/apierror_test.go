@@ -63,6 +63,7 @@ func TestAPIError_UnwrapsGitHubEnvelope(t *testing.T) {
 	if e.Body != "Resource not accessible by integration" {
 		t.Fatalf("body: got %q", e.Body)
 	}
+
 	if strings.Contains(e.Error(), "documentation_url") {
 		t.Errorf("boilerplate should not reach the log: %q", e.Error())
 	}
@@ -106,6 +107,7 @@ func TestAPIError_BodyIsFlattenedAndCapped(t *testing.T) {
 	if strings.ContainsAny(e.Body, "\n\t") {
 		t.Fatalf("body not flattened: %q", e.Body)
 	}
+
 	if e.Body != "line one line two with gaps" {
 		t.Fatalf("body: got %q", e.Body)
 	}
@@ -114,6 +116,7 @@ func TestAPIError_BodyIsFlattenedAndCapped(t *testing.T) {
 	if len(long.Body) > bodyExcerptMax+3 {
 		t.Fatalf("body not capped: %d chars", len(long.Body))
 	}
+
 	if !strings.HasSuffix(long.Body, "...") {
 		t.Fatalf("truncation not marked: %q", long.Body[len(long.Body)-10:])
 	}
@@ -127,6 +130,7 @@ func TestAPIError_IsUnwrappable(t *testing.T) {
 	if !ok {
 		t.Fatal("APIError did not match through errors.AsType")
 	}
+
 	if got.StatusCode != http.StatusForbidden {
 		t.Fatalf("status: got %d", got.StatusCode)
 	}

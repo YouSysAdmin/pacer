@@ -5,7 +5,6 @@
 package pool
 
 import (
-	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ import (
 func TestStore_Delete_NullsHistoricalReferences(t *testing.T) {
 	db := testutil.OpenTestDB(t)
 	store := NewStore(db)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	const projectID = "proj-1"
 	const poolID = "pool-doomed"
@@ -45,6 +44,7 @@ func TestStore_Delete_NullsHistoricalReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get after delete: %v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("pool row should be gone, got %+v", got)
 	}
@@ -55,6 +55,7 @@ func TestStore_Delete_NullsHistoricalReferences(t *testing.T) {
 		`SELECT pool_id FROM jobs WHERE id = ?`, "job-done").Scan(&jobPoolID); err != nil {
 		t.Fatalf("read job row: %v", err)
 	}
+
 	if jobPoolID.Valid {
 		t.Fatalf("job.pool_id should be NULL, got %q", jobPoolID.String)
 	}
@@ -65,6 +66,7 @@ func TestStore_Delete_NullsHistoricalReferences(t *testing.T) {
 		`SELECT pool_id FROM instances WHERE id = ?`, "inst-done").Scan(&instPoolID); err != nil {
 		t.Fatalf("read instance row: %v", err)
 	}
+
 	if instPoolID.Valid {
 		t.Fatalf("instance.pool_id should be NULL, got %q", instPoolID.String)
 	}
@@ -75,7 +77,7 @@ func TestStore_Delete_NullsHistoricalReferences(t *testing.T) {
 func TestStore_Delete_NoOpOnUnknownPool(t *testing.T) {
 	db := testutil.OpenTestDB(t)
 	store := NewStore(db)
-	if err := store.Delete(context.Background(), "nonexistent"); err != nil {
+	if err := store.Delete(t.Context(), "nonexistent"); err != nil {
 		t.Fatalf("Delete unknown pool: %v", err)
 	}
 }
@@ -85,7 +87,7 @@ func TestStore_Delete_NoOpOnUnknownPool(t *testing.T) {
 func TestStore_ActiveJobCount_IncludesQueued(t *testing.T) {
 	db := testutil.OpenTestDB(t)
 	store := NewStore(db)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	insertProject(t, db, "proj-1", "proj")
 	mustPutPool(t, store, &poolmodel.Pool{
@@ -105,13 +107,16 @@ func TestStore_ActiveJobCount_IncludesQueued(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActiveJobCount: %v", err)
 	}
+
 	if active != 3 {
 		t.Fatalf("ActiveJobCount: want 3 (queued+claimed+running), got %d", active)
 	}
+
 	inflight, err := store.ConcurrentRunnerCount(ctx, "pool-1")
 	if err != nil {
 		t.Fatalf("ConcurrentRunnerCount: %v", err)
 	}
+
 	if inflight != 2 {
 		t.Fatalf("ConcurrentRunnerCount: want 2 (claimed+running), got %d", inflight)
 	}
@@ -121,14 +126,14 @@ func TestStore_ActiveJobCount_IncludesQueued(t *testing.T) {
 
 func mustPutPool(t *testing.T, s *Store, p *poolmodel.Pool) {
 	t.Helper()
-	if err := s.Put(context.Background(), p); err != nil {
+	if err := s.Put(t.Context(), p); err != nil {
 		t.Fatalf("Put pool %q: %v", p.ID, err)
 	}
 }
 
 func insertProject(t *testing.T, db *sql.DB, id, name string) {
 	t.Helper()
-	_, err := db.ExecContext(context.Background(), `
+	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO projects (id, name, max_concurrent_runners, tags, scope, org_name, runner_group_id, disabled)
 		VALUES (?, ?, 0, '{}', 'repo', '', 0, 0)`, id, name)
 	if err != nil {
@@ -138,7 +143,7 @@ func insertProject(t *testing.T, db *sql.DB, id, name string) {
 
 func insertJob(t *testing.T, db *sql.DB, id, projectID, poolID, status string) {
 	t.Helper()
-	_, err := db.ExecContext(context.Background(), `
+	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO jobs (
 			id, gh_job_id, gh_run_id, repo_full_name, project_id, pool_id,
 			installation_id, status, queued_at, payload
@@ -151,7 +156,7 @@ func insertJob(t *testing.T, db *sql.DB, id, projectID, poolID, status string) {
 
 func insertInstance(t *testing.T, db *sql.DB, id, jobID, projectID, poolID, state string) {
 	t.Helper()
-	_, err := db.ExecContext(context.Background(), `
+	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO instances (id, job_id, project_id, pool_id, state, spot, launched_at)
 		VALUES (?, ?, ?, ?, ?, 0, ?)`,
 		id, jobID, projectID, poolID, state, time.Now().UTC())

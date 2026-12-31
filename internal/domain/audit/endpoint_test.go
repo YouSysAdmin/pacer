@@ -31,6 +31,7 @@ func newApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Get("/api/audit", h.List)
 	app.Post("/api/audit/prune", h.Prune)
+
 	return app, rt
 }
 
@@ -43,6 +44,7 @@ func postJSON(t *testing.T, app *fiber.App, path string, body any) *http.Respons
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return resp
 }
 
@@ -52,6 +54,7 @@ func decodeBody(t *testing.T, r *http.Response, into any) {
 	if _, err := buf.ReadFrom(r.Body); err != nil {
 		t.Fatalf("read body: %v", err)
 	}
+
 	if err := json.Unmarshal(buf.Bytes(), into); err != nil {
 		t.Fatalf("decode body %q: %v", buf.String(), err)
 	}
@@ -70,6 +73,7 @@ func TestPrune_DeletesOnlyOlderThanCutoff(t *testing.T) {
 			OccurredAt: now.Add(-60 * 24 * time.Hour).Add(time.Duration(i) * time.Minute),
 		})
 	}
+
 	for i := range 5 {
 		_ = rt.Store.Audit.Put(ctx, &auditmodel.Entry{
 			ID:         fmt.Sprintf("new-%d", i),
@@ -82,6 +86,7 @@ func TestPrune_DeletesOnlyOlderThanCutoff(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
+
 	var body struct {
 		Deleted       int       `json:"deleted"`
 		Cutoff        time.Time `json:"cutoff"`
@@ -91,6 +96,7 @@ func TestPrune_DeletesOnlyOlderThanCutoff(t *testing.T) {
 	if body.Deleted != 5 {
 		t.Fatalf("deleted: want 5, got %d", body.Deleted)
 	}
+
 	if body.OlderThanDays != 30 {
 		t.Errorf("older_than_days echo: %d", body.OlderThanDays)
 	}
@@ -110,6 +116,7 @@ func TestPrune_DeletesOnlyOlderThanCutoff(t *testing.T) {
 	if len(pruneRows) != 1 {
 		t.Fatalf("audit.pruned rows: want 1, got %d", len(pruneRows))
 	}
+
 	if pruneRows[0].Detail == "" {
 		t.Error("audit.pruned detail empty - cutoff + count should be recorded")
 	}
@@ -135,6 +142,7 @@ func TestPrune_AuditRecordSurvivesItsOwnCutoff(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("want 1 audit.pruned row, got %d", len(rows))
 	}
+
 	// And a second prune doesn't wipe the first one (the prior
 	// run's record is also < 1 day old).
 	_ = postJSON(t, app, "/api/audit/prune", map[string]any{"older_than_days": 30})
@@ -177,6 +185,7 @@ func TestPrune_EmptyTable_DeletedZero(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: %d", resp.StatusCode)
 	}
+
 	var body struct {
 		Deleted int `json:"deleted"`
 	}
@@ -184,6 +193,7 @@ func TestPrune_EmptyTable_DeletedZero(t *testing.T) {
 	if body.Deleted != 0 {
 		t.Errorf("deleted on empty table: want 0, got %d", body.Deleted)
 	}
+
 	n, _ := rt.Store.Audit.Count(t.Context(), auditmodel.ListFilter{})
 	if n != 1 {
 		t.Errorf("post-prune count: want 1 (the prune record itself), got %d", n)

@@ -29,6 +29,7 @@ func routerSource(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("read router source: %v", err)
 	}
+
 	return string(src)
 }
 
@@ -60,13 +61,15 @@ func TestSPARoutePrefixes_CoversAllRoutes(t *testing.T) {
 		if p == "/" {
 			continue
 		}
+
 		// Reduce to the first segment: a nested "/jobs/queue" route
 		// is covered by the "/jobs" prefix.
-		seg := "/" + strings.SplitN(strings.TrimPrefix(p, "/"), "/", 2)[0]
-		found[seg] = true
+		seg, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
+		found["/"+seg] = true
 	}
+
 	if len(found) == 0 {
-		t.Fatal("no route paths parsed from frontend/src/router/index.ts; " +
+		t.Fatal("no route paths parsed from frontend/src/router/index.ts, " +
 			"the regex in this test has drifted from the router's shape")
 	}
 
@@ -76,6 +79,7 @@ func TestSPARoutePrefixes_CoversAllRoutes(t *testing.T) {
 			missing = append(missing, p)
 		}
 	}
+
 	if len(missing) > 0 {
 		t.Fatalf("router paths missing from spaRoutePrefixes: %v\n"+
 			"Add each to spaRoutePrefixes in routes.go.", missing)
@@ -89,6 +93,7 @@ func TestSPARoutePrefixes_CoversAllRoutes(t *testing.T) {
 			stale = append(stale, p)
 		}
 	}
+
 	if len(stale) > 0 {
 		t.Fatalf("spaRoutePrefixes entries with no route in router/index.ts: %v\n"+
 			"Remove each from routes.go or add the route.", stale)
@@ -102,6 +107,7 @@ func TestSPARoutePrefixes_WellFormed(t *testing.T) {
 		if !strings.HasPrefix(p, "/") {
 			t.Errorf("spaRoutePrefixes entry %q must start with /", p)
 		}
+
 		if len(p) > 1 && strings.HasSuffix(p, "/") {
 			t.Errorf("spaRoutePrefixes entry %q must not have trailing slash", p)
 		}
@@ -118,15 +124,18 @@ func newSPATestApp(t *testing.T) (*fiber.App, fs.FS) {
 	if err != nil {
 		t.Fatalf("fs.Sub: %v", err)
 	}
+
 	if _, err := fs.Stat(sub, "index.html"); err != nil {
-		t.Skip("frontend/dist not built; run make frontend first")
+		t.Skip("frontend/dist not built, run make frontend first")
 	}
+
 	app := fiber.New()
 	app.Use("/", spaAllowlist(sub), spaCacheControl, filesystem.New(filesystem.Config{
 		Root:         http.FS(sub),
 		Index:        "index.html",
 		NotFoundFile: "index.html",
 	}))
+
 	return app, sub
 }
 
@@ -136,6 +145,7 @@ func spaGet(t *testing.T, app *fiber.App, path string) *http.Response {
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
+
 	return resp
 }
 
@@ -150,6 +160,7 @@ func TestSPAServing_DeepLinkGetsShellNoCache(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("GET %s: status %d, want 200", path, resp.StatusCode)
 		}
+
 		if cc := resp.Header.Get(fiber.HeaderCacheControl); cc != "no-cache" {
 			t.Errorf("GET %s: Cache-Control %q, want no-cache", path, cc)
 		}
@@ -191,15 +202,18 @@ func TestSPAServing_HashedAssetImmutable(t *testing.T) {
 		if err == nil && !d.IsDir() && asset == "" {
 			asset = "/" + path
 		}
+
 		return nil
 	})
 	if asset == "" {
 		t.Fatal("no files under assets/ in the embedded build")
 	}
+
 	resp := spaGet(t, app, asset)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET %s: status %d, want 200", asset, resp.StatusCode)
 	}
+
 	want := "public, max-age=31536000, immutable"
 	if cc := resp.Header.Get(fiber.HeaderCacheControl); cc != want {
 		t.Errorf("GET %s: Cache-Control %q, want %q", asset, cc, want)

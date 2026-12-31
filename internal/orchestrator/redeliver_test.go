@@ -33,21 +33,25 @@ func (f *fakeHooks) HookDeliveries(_ context.Context, cursor string) ([]ghapp.Ho
 	if f.listErr != nil {
 		return nil, "", f.listErr
 	}
+
 	from, _ := strconv.Atoi(cursor)
 	size := f.pageSize
 	if size == 0 {
 		size = 100
 	}
+
 	to := min(from+size, len(f.list))
 	next := ""
 	if to < len(f.list) {
 		next = strconv.Itoa(to)
 	}
+
 	return f.list[from:to], next, nil
 }
 
 func (f *fakeHooks) RedeliverHook(_ context.Context, id int64) error {
 	f.sent = append(f.sent, id)
+
 	return f.sendErr
 }
 
@@ -59,6 +63,7 @@ func newRedeliverer(t *testing.T, gh hookAPI) *Redeliverer {
 	t.Helper()
 	r := NewRedeliverer(runtimeutil.NewRuntime(t, &env.Config{}))
 	r.gh = gh
+
 	return r
 }
 
@@ -100,10 +105,12 @@ func TestRedeliverer_BacksOffUntilDelivered(t *testing.T) {
 	if len(gh.sent) != 1 {
 		t.Fatalf("retried before the backoff: %v", gh.sent)
 	}
+
 	mustTick(t, r, now.Add(2*time.Minute))
 	if len(gh.sent) != 2 {
 		t.Fatalf("not retried after the backoff: %v", gh.sent)
 	}
+
 	gh.list = []ghapp.HookDelivery{delivery(2, "g", 200, now.Add(3*time.Minute)), first}
 	mustTick(t, r, now.Add(time.Hour))
 	if len(gh.sent) != 2 || len(r.pending) != 0 {
@@ -128,6 +135,7 @@ func TestRedeliverer_ResumesAfterRestart(t *testing.T) {
 			t.Fatalf("restart %d: want %d requests, got %v", i, i+1, gh.sent)
 		}
 	}
+
 	s, err := r.Runtime.Store.Settings.Get(t.Context(), settings.KeyWebhookScanSince)
 	if err != nil || s == nil || s.Value != lost.Format(time.RFC3339Nano) {
 		t.Fatalf("scan position: %+v %v", s, err)
@@ -159,6 +167,7 @@ func TestRedeliverer_FailedScanKeepsPosition(t *testing.T) {
 	if err := r.tick(t.Context(), now); err == nil {
 		t.Fatal("want error")
 	}
+
 	gh.listErr = nil
 	gh.list = []ghapp.HookDelivery{delivery(1, "g", 503, now.Add(-30*time.Minute))}
 	mustTick(t, r, now.Add(20*time.Minute))

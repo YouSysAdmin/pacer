@@ -50,6 +50,7 @@ type Handler struct {
 // committing to a specific schema in Go.
 type detail struct {
 	Job *jobmodel.Job `json:"job"`
+
 	// ProjectName + PoolName are joined in for the modal so the UI
 	// can render human-readable labels instead of the UUIDs carried
 	// on Job.ProjectID / Job.PoolID. Empty string when the source row
@@ -77,15 +78,18 @@ func (h *Handler) List(c *fiber.Ctx) error {
 			if n > 500 {
 				n = 500
 			}
+
 			limit = n
 		}
 	}
+
 	offset := 0
 	if v := c.Query("offset"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			offset = n
 		}
 	}
+
 	f := jobmodel.ListFilter{
 		Status:    jobmodel.Status(c.Query("status")),
 		ProjectID: c.Query("project_id"),
@@ -98,13 +102,16 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	total, err := h.Runtime.Store.Job.Count(c.UserContext(), f)
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if js == nil {
 		js = []*jobmodel.Job{}
 	}
+
 	return response.Success(c, fiber.Map{
 		"entries": js,
 		"total":   total,
@@ -131,6 +138,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if j == nil {
 		return response.NotFound(c, "job not found")
 	}
@@ -150,6 +158,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 			d.ProjectName = pr.Name
 		}
 	}
+
 	if j.PoolID != "" {
 		if po, err := h.Runtime.Store.Pool.Get(ctx, j.PoolID); err == nil && po != nil {
 			d.PoolName = po.Name
@@ -161,6 +170,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 		if err != nil {
 			return response.Internal(c, err)
 		}
+
 		d.Instance = inst
 	}
 
@@ -172,6 +182,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if entries != nil {
 		d.Audit = entries
 	}
@@ -197,18 +208,22 @@ func (h *Handler) refreshStepsIfRunning(ctx context.Context, j *jobmodel.Job) ([
 	if h.Runtime.GHApp == nil {
 		return nil, false
 	}
+
 	if j.Status != jobmodel.StatusRunning || j.GHJobID == 0 {
 		// Drop the throttle entry once the job leaves running - the
 		// map is keyed per viewed job and would otherwise grow for the
 		// life of the process.
 		h.lastRefreshAt.Delete(j.ID)
+
 		return nil, false
 	}
+
 	if t, ok := h.lastRefreshAt.Load(j.ID); ok {
 		if last, _ := t.(time.Time); time.Since(last) < refreshThrottle {
 			return nil, false
 		}
 	}
+
 	// Stamp the timestamp before the upstream call so concurrent
 	// requests that race past the load above still get coalesced
 	// to one round-trip per cycle. Errors below leave it stamped
@@ -218,26 +233,34 @@ func (h *Handler) refreshStepsIfRunning(ctx context.Context, j *jobmodel.Job) ([
 	owner, name, err := splitRepoFullName(j.RepoFullName)
 	if err != nil {
 		slog.Warn("job.refresh: malformed repo", "job_id", j.ID, "err", err)
+
 		return nil, false
 	}
+
 	raw, err := h.Runtime.GHApp.WorkflowJob(ctx, j.InstallationID, owner, name, j.GHJobID)
 	if err != nil {
 		slog.Warn("job.refresh: github fetch failed",
 			"job_id", j.ID, "gh_job_id", j.GHJobID, "err", err)
+
 		return nil, false
 	}
+
 	wrapped, err := json.Marshal(struct {
 		Action      string          `json:"action"`
 		WorkflowJob json.RawMessage `json:"workflow_job"`
 	}{Action: "in_progress", WorkflowJob: raw})
 	if err != nil {
 		slog.Warn("job.refresh: marshal wrapped payload failed", "job_id", j.ID, "err", err)
+
 		return nil, false
 	}
+
 	if err := h.Runtime.Store.Job.UpdatePayloadIfRunning(ctx, j.ID, wrapped); err != nil {
 		slog.Warn("job.refresh: db write failed", "job_id", j.ID, "err", err)
+
 		return nil, false
 	}
+
 	return wrapped, true
 }
 
@@ -246,5 +269,6 @@ func splitRepoFullName(s string) (owner, name string, err error) {
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return "", "", fmt.Errorf("malformed repo full_name %q", s)
 	}
+
 	return parts[0], parts[1], nil
 }

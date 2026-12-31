@@ -66,7 +66,7 @@ const RETENTION_FIELDS: RetentionField[] = [
     label: 'Job logs',
     hint:
       'Captured bootstrap output on failed jobs - up to 64 KiB each, and the only ' +
-      'table that grows without bound. Past this age the LOG is cleared; the job ' +
+      'table that grows without bound. Past this age the LOG is cleared, the job ' +
       'itself stays, so cost and runtime history are unaffected.',
     min: 1,
     max: 365,
@@ -115,7 +115,7 @@ const retentionRows = computed(() =>
 
 function seedInputs(r: Retention) {
   // Seed with the current EFFECTIVE values - showing the number
-  // unconditionally beats hiding it behind an empty field; the
+  // unconditionally beats hiding it behind an empty field. The
   // "default: N" hint + "use default" button carry the cleared state.
   inputs.value = Object.fromEntries(RETENTION_FIELDS.map((f) => [f.key, String(r[f.key])]))
 }
@@ -257,7 +257,7 @@ onMounted(refresh)
       <div class="card-body">
         <p class="auth-note">
           How long each kind of record is kept before the daily pruner sweeps it. The server starts
-          with the YAML defaults below; values entered here override those at runtime and persist in
+          with the YAML defaults below. Values entered here override those at runtime and persist in
           the settings table. Changes take effect at the next daily sweep - use the manual prune
           button on the <RouterLink to="/audit">audit page</RouterLink> if you need to clean the
           audit log immediately.

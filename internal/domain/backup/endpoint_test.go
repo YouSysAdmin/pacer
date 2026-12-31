@@ -36,6 +36,7 @@ func newApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Post("/api/backup/import", h.Import)
 	app.Get("/api/backup/export", h.Export)
+
 	return app, rt
 }
 
@@ -48,6 +49,7 @@ func postJSON(t *testing.T, app *fiber.App, path string, body any) *http.Respons
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return resp
 }
 
@@ -64,6 +66,7 @@ func decodeImport(t *testing.T, r *http.Response) importResp {
 	if err := json.NewDecoder(r.Body).Decode(&out); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
+
 	return out
 }
 
@@ -99,13 +102,16 @@ func TestImport_HappyPath(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
+
 	r := decodeImport(t, resp)
 	if len(r.Errors) != 0 {
 		t.Fatalf("errors: %v", r.Errors)
 	}
+
 	if r.Projects.Created != 1 || r.Pools.Created != 1 || r.Repos.Created != 1 {
 		t.Fatalf("counts: %+v", r)
 	}
+
 	got, err := rt.Store.Project.GetByName(t.Context(), "demo")
 	if err != nil || got == nil {
 		t.Fatalf("GetByName: %v %v", got, err)
@@ -123,9 +129,11 @@ func TestImport_RejectsReservedTagOnProject(t *testing.T) {
 	if len(r.Errors) == 0 {
 		t.Fatal("expected error for reserved gha:* tag on project")
 	}
+
 	if !strings.Contains(strings.Join(r.Errors, " "), "reserved") {
 		t.Fatalf("expected reason to mention 'reserved': %v", r.Errors)
 	}
+
 	// Project must NOT have been persisted.
 	got, _ := rt.Store.Project.GetByName(t.Context(), "demo")
 	if got != nil {
@@ -159,6 +167,7 @@ func TestImport_RejectsReservedTagOnPool(t *testing.T) {
 	if len(r.Errors) == 0 {
 		t.Fatal("expected error for reserved gha:* tag on pool")
 	}
+
 	if r.Pools.Created != 0 {
 		t.Fatalf("pool should not have been persisted: %+v", r)
 	}
@@ -179,6 +188,7 @@ func TestImport_RejectsBadRunnerUser(t *testing.T) {
 	if len(r.Errors) == 0 {
 		t.Fatal("expected error for shell-injection runner_user")
 	}
+
 	// Friendly message references the field label + the charset
 	// rule, without leaking the json field name.
 	joined := strings.Join(r.Errors, " ")
@@ -226,6 +236,7 @@ func TestImport_OrgScopeRequiresOrgName(t *testing.T) {
 	if len(r.Errors) == 0 {
 		t.Fatal("expected error for org scope without org_name")
 	}
+
 	if !strings.Contains(strings.Join(r.Errors, " "), "Org login") {
 		t.Fatalf("expected reason to mention the org login field: %v", r.Errors)
 	}
@@ -242,6 +253,7 @@ func TestImport_RejectsMalformedRepoFullName(t *testing.T) {
 	if len(r.Errors) == 0 {
 		t.Fatal("expected error for malformed repo full_name")
 	}
+
 	if r.Repos.Created != 0 {
 		t.Fatalf("repo should not have been persisted: %+v", r)
 	}
@@ -273,14 +285,17 @@ func TestImport_DefaultsScopeToRepo(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: %d", resp.StatusCode)
 	}
+
 	r := decodeImport(t, resp)
 	if len(r.Errors) != 0 {
 		t.Fatalf("unexpected errors: %v", r.Errors)
 	}
+
 	got, err := rt.Store.Project.GetByName(t.Context(), "demo")
 	if err != nil || got == nil {
 		t.Fatalf("GetByName: %v %v", got, err)
 	}
+
 	if got.Scope != projectmodel.ScopeRepo {
 		t.Fatalf("scope: want %q, got %q", projectmodel.ScopeRepo, got.Scope)
 	}
@@ -305,13 +320,16 @@ func TestImport_PartialImportProceedsAfterRowError(t *testing.T) {
 	if len(r.Errors) == 0 {
 		t.Fatal("expected error for the broken project")
 	}
+
 	if r.Projects.Created != 1 {
 		t.Fatalf("good project should still be created: %+v", r)
 	}
+
 	got, _ := rt.Store.Project.GetByName(t.Context(), "ok")
 	if got == nil {
 		t.Fatal("valid project should be persisted alongside the rejected one")
 	}
+
 	broken, _ := rt.Store.Project.GetByName(t.Context(), "broken")
 	if broken != nil {
 		t.Fatal("invalid project must not be persisted")
@@ -340,6 +358,7 @@ func TestImport_DefaultPoolFlipsExistingDefault(t *testing.T) {
 	if r := decodeImport(t, resp); len(r.Errors) != 0 {
 		t.Fatalf("second import: %v", r.Errors)
 	}
+
 	pr, _ := rt.Store.Project.GetByName(t.Context(), "demo")
 	pools, _ := rt.Store.Pool.ListByProject(t.Context(), pr.ID)
 	defaults := 0
@@ -351,6 +370,7 @@ func TestImport_DefaultPoolFlipsExistingDefault(t *testing.T) {
 			}
 		}
 	}
+
 	if defaults != 1 {
 		t.Fatalf("want exactly 1 default, got %d", defaults)
 	}
@@ -368,6 +388,7 @@ func TestImport_SnapshotWithTwoDefaultsRejected(t *testing.T) {
 	if len(r.Errors) == 0 || !strings.Contains(r.Errors[0], "is_default") {
 		t.Fatalf("expected is_default error, got %v", r.Errors)
 	}
+
 	if got, _ := rt.Store.Project.GetByName(t.Context(), "demo"); got != nil {
 		t.Fatal("project must not be persisted when snapshot is invalid")
 	}
@@ -383,6 +404,7 @@ func TestImport_OrgScopedProjectRejectsRepos(t *testing.T) {
 	if len(r.Errors) == 0 || !strings.Contains(strings.Join(r.Errors, " "), "org-scoped") {
 		t.Fatalf("expected org-scoped error, got %v", r.Errors)
 	}
+
 	if got, _ := rt.Store.Repo.Get(t.Context(), "octocat/hello"); got != nil {
 		t.Fatal("repo must not be bound to an org-scoped project")
 	}
@@ -398,10 +420,12 @@ func TestBackup_CarriesSpotFallback(t *testing.T) {
 		if r := decodeImport(t, postJSON(t, app, "/api/backup/import", body)); len(r.Errors) != 0 {
 			t.Fatalf("import: %v", r.Errors)
 		}
+
 		resp, err := app.Test(httptest.NewRequest("GET", "/api/backup/export", nil), -1)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		out, _ := io.ReadAll(resp.Body)
 		if !regexp.MustCompile(`"spot_fallback":\s*true`).Match(out) {
 			t.Fatalf("export lost spot_fallback: %s", out)

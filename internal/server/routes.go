@@ -196,8 +196,10 @@ func registerRoutes(app *fiber.App, rt *env.Runtime) {
 		app.Use("/", func(c *fiber.Ctx) error {
 			return c.Status(500).SendString("spa embed unavailable: " + err.Error())
 		})
+
 		return
 	}
+
 	app.Use("/", spaAllowlist(sub), spaCacheControl, filesystem.New(filesystem.Config{
 		Root:         http.FS(sub),
 		Index:        "index.html",
@@ -242,20 +244,26 @@ func spaAllowlist(sub fs.FS) fiber.Handler {
 		if err != nil || d.IsDir() {
 			return nil
 		}
+
 		files["/"+path] = struct{}{}
+
 		return nil
 	})
+
 	return func(c *fiber.Ctx) error {
 		p := c.Path()
 		if p == "/" {
 			return c.Next()
 		}
+
 		if _, ok := files[p]; ok {
 			return c.Next()
 		}
+
 		if isSPARoute(p) {
 			return c.Next()
 		}
+
 		return c.SendStatus(fiber.StatusNotFound)
 	}
 }
@@ -271,6 +279,7 @@ func spaAllowlist(sub fs.FS) fiber.Handler {
 // ever has reason to.
 func noStoreCache(c *fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
+
 	return c.Next()
 }
 
@@ -302,6 +311,7 @@ func spaCacheControl(c *fiber.Ctx) error {
 	if err := c.Next(); err != nil {
 		return err
 	}
+
 	path := c.Path()
 	switch {
 	case strings.HasPrefix(path, "/assets/"):
@@ -311,6 +321,7 @@ func spaCacheControl(c *fiber.Ctx) error {
 	default:
 		c.Set(fiber.HeaderCacheControl, "public, max-age=86400")
 	}
+
 	return nil
 }
 
@@ -323,5 +334,6 @@ func isSPARoute(path string) bool {
 			return true
 		}
 	}
+
 	return false
 }

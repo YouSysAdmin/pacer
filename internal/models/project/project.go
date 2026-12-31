@@ -36,12 +36,15 @@ type Project struct {
 	Name                 string            `json:"name"`
 	MaxConcurrentRunners int               `json:"max_concurrent_runners"` // 0 = no project-wide ceiling
 	Tags                 map[string]string `json:"tags"`
+
 	// Scope selects the runner-registration model. See package consts.
 	// Empty string is treated as ScopeRepo for backward compatibility.
 	Scope string `json:"scope"`
+
 	// OrgName is the GitHub org login (e.g. "octocat") for org-scoped
 	// projects. Empty for repo scope.
 	OrgName string `json:"org_name,omitempty"`
+
 	// RunnerGroupID is the org's runner group the JIT config registers
 	// into. 0 = "Default" group (id=1). Only meaningful for org scope.
 	RunnerGroupID int       `json:"runner_group_id,omitzero"`

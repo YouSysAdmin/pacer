@@ -108,7 +108,7 @@ function pickMarket(spot: boolean) {
   <div class="form-row">
     <FormField
       label="Root volume GB"
-      hint="0 = inherit the AMI's native size; any positive value must be >= AMI size."
+      hint="0 = inherit the AMI's native size, any positive value must be >= AMI size."
       :error="hintFor('root_volume_gb')"
     >
       <input

@@ -25,6 +25,7 @@ import (
 func newPrunerRT(t *testing.T, cfg *env.Config) *env.Runtime {
 	rt := runtimeutil.NewRuntime(t, cfg)
 	rt.Store.Webhook = webhook.NewStore(rt.DB.DB())
+
 	return rt
 }
 
@@ -43,6 +44,7 @@ func TestPruner_PrunesAuditAndWebhook(t *testing.T) {
 			OccurredAt: now.Add(-60 * 24 * time.Hour).Add(time.Duration(i) * time.Minute),
 		})
 	}
+
 	for i := range 3 {
 		_ = rt.Store.Audit.Put(ctx, &auditmodel.Entry{
 			ID: fmt.Sprintf("a-new-%d", i), Action: auditmodel.ActionProjectCreated,

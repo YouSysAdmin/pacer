@@ -25,6 +25,7 @@ func TestCustomValidators(t *testing.T) {
 			t.Errorf("%+v: unexpected error %v", d, err)
 		}
 	}
+
 	bad := []repoDTO{
 		{FullName: "octocat"},
 		{FullName: "octocat/"},
@@ -52,9 +53,11 @@ func TestHumanize_DecodeErrors(t *testing.T) {
 	if len(fes) != 1 || fes[0].Field != "max_concurrent_runners" || fes[0].Rule != "type" {
 		t.Fatalf("unexpected %+v", fes)
 	}
+
 	if fes[0].Message != "Max concurrent runners has the wrong type" {
 		t.Errorf("message leaks internals: %q", fes[0].Message)
 	}
+
 	fes = Humanize(json.Unmarshal([]byte(`{`), &x))
 	if len(fes) != 1 || fes[0].Rule != "syntax" {
 		t.Fatalf("unexpected %+v", fes)

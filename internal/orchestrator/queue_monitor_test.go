@@ -24,6 +24,7 @@ func TestQueueMonitor_AlertsAndClears(t *testing.T) {
 		`UPDATE jobs SET runner_instance_id = NULL WHERE id = 'job-B'`); err != nil {
 		t.Fatal(err)
 	}
+
 	m := NewQueueMonitor(rt)
 	now := time.Now().UTC()
 	check := func(at time.Time, want bool) {
@@ -31,6 +32,7 @@ func TestQueueMonitor_AlertsAndClears(t *testing.T) {
 		if err := m.tick(t.Context(), at); err != nil {
 			t.Fatalf("tick: %v", err)
 		}
+
 		msg, got := rt.Health.Get(queueHealthComponent)
 		if got != want || (want && !strings.Contains(msg, "octocat/hello-world")) {
 			t.Fatalf("alert=%v %q, want %v", got, msg, want)
@@ -44,9 +46,11 @@ func TestQueueMonitor_AlertsAndClears(t *testing.T) {
 	if !rt.Health.Snapshot()[0].Since.Equal(since) {
 		t.Fatal("alert start time moved while the same job waits")
 	}
+
 	if err := rt.Store.Job.BindRunnerInstance(t.Context(), "job-B", "i-aaa"); err != nil {
 		t.Fatal(err)
 	}
+
 	check(now.Add(41*time.Minute), false)
 }
 
@@ -58,6 +62,7 @@ func TestQueueMonitor_StoreErrorKeepsAlert(t *testing.T) {
 	if err := NewQueueMonitor(rt).tick(t.Context(), time.Now()); err == nil {
 		t.Fatal("want error")
 	}
+
 	if _, ok := rt.Health.Get(queueHealthComponent); !ok {
 		t.Fatal("a failed check must not clear the alert")
 	}

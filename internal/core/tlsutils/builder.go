@@ -77,16 +77,19 @@ func Build(c Config) (*tls.Config, error) {
 		if c.Cert == "" || c.Key == "" {
 			return nil, fmt.Errorf("server.tls.mode=manual requires both server.tls.cert and server.tls.key")
 		}
+
 		return LoadManualTLS(ManualTLS{CertFile: c.Cert, KeyFile: c.Key})
 	case ModeSelf:
 		if c.FQDN == "" {
 			return nil, fmt.Errorf("server.tls.mode=self requires server.tls.fqdn (SAN for the generated cert)")
 		}
+
 		return SelfSignedTLS(c.FQDN, c.Alg)
 	case ModeACME:
 		if len(c.ACME.Hosts) == 0 {
 			return nil, fmt.Errorf("server.tls.mode=acme requires at least one host under server.tls.acme.hosts")
 		}
+
 		cfg := AutoTLS(ACME{
 			Enable:   true,
 			Email:    c.ACME.Email,
@@ -97,6 +100,7 @@ func Build(c Config) (*tls.Config, error) {
 		if cfg == nil {
 			return nil, fmt.Errorf("autocert manager failed to build for hosts %v", c.ACME.Hosts)
 		}
+
 		return cfg, nil
 	default:
 		return nil, fmt.Errorf("unknown server.tls.mode %q: want one of %q, %q, %q, %q", c.Mode, ModeNone, ModeManual, ModeSelf, ModeACME)

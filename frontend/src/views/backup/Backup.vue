@@ -3,7 +3,7 @@
 // Deferred Source License (DSL)
 // Pacer, Copyright (c) 2026 YouSysAdmin
 
-// Export the config surface as JSON; import it back with per-section
+// Export the config surface as JSON. Import it back with per-section
 // upsert counts.
 import { ref } from 'vue'
 import { backup } from '@/api'

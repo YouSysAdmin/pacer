@@ -34,9 +34,11 @@ func TestAudit_PutListCount_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
 	if len(entries) != 5 {
 		t.Fatalf("expected 5 entries, got %d", len(entries))
 	}
+
 	// Newest first.
 	if entries[0].ID != "e-4" || entries[4].ID != "e-0" {
 		t.Fatalf("ordering: got %q ... %q", entries[0].ID, entries[4].ID)
@@ -46,6 +48,7 @@ func TestAudit_PutListCount_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Count: %v", err)
 	}
+
 	if n != 5 {
 		t.Fatalf("Count: want 5, got %d", n)
 	}
@@ -63,6 +66,7 @@ func TestAudit_FilterAndPaginate_Consistent(t *testing.T) {
 			OccurredAt: base.Add(time.Duration(i) * time.Minute),
 		})
 	}
+
 	for i := range 4 {
 		_ = s.Put(ctx, &auditmodel.Entry{
 			ID: fmt.Sprintf("o-%d", i), Action: auditmodel.ActionPoolCreated,
@@ -76,6 +80,7 @@ func TestAudit_FilterAndPaginate_Consistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Count: %v", err)
 	}
+
 	if count != 6 {
 		t.Fatalf("Count: want 6, got %d", count)
 	}
@@ -85,10 +90,12 @@ func TestAudit_FilterAndPaginate_Consistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List page 1: %v", err)
 	}
+
 	second, err := s.List(ctx, auditmodel.ListFilter{Action: filter.Action, Limit: 4, Offset: 4})
 	if err != nil {
 		t.Fatalf("List page 2: %v", err)
 	}
+
 	if len(first)+len(second) != count {
 		t.Fatalf("pagination drift: page1=%d page2=%d, count=%d", len(first), len(second), count)
 	}
@@ -98,6 +105,7 @@ func TestAudit_FilterAndPaginate_Consistent(t *testing.T) {
 	for _, e := range first {
 		seen[e.ID] = true
 	}
+
 	for _, e := range second {
 		if seen[e.ID] {
 			t.Fatalf("duplicate across pages: %s", e.ID)
@@ -131,6 +139,7 @@ func TestAudit_TimeWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
 	if len(got) != 2 {
 		t.Fatalf("expected 2 in window, got %d (%v)", len(got), got)
 	}
@@ -139,6 +148,7 @@ func TestAudit_TimeWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Count: %v", err)
 	}
+
 	if n != 2 {
 		t.Fatalf("Count: want 2, got %d", n)
 	}
@@ -161,6 +171,7 @@ func TestAudit_LimitCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
 	if len(got) != 5 {
 		t.Fatalf("default limit: want 5, got %d", len(got))
 	}
@@ -170,6 +181,7 @@ func TestAudit_LimitCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("oversized limit: %v", err)
 	}
+
 	if len(got) != 5 {
 		t.Fatalf("oversized limit returned %d, want 5", len(got))
 	}
@@ -251,17 +263,21 @@ func TestAudit_Q_SearchAcrossColumns(t *testing.T) {
 			if err != nil {
 				t.Fatalf("List: %v", err)
 			}
+
 			ids := make([]string, 0, len(got))
 			for _, g := range got {
 				ids = append(ids, g.ID)
 			}
+
 			if len(ids) != len(c.wants) {
 				t.Fatalf("len: want %v, got %v", c.wants, ids)
 			}
+
 			want := map[string]bool{}
 			for _, w := range c.wants {
 				want[w] = true
 			}
+
 			for _, id := range ids {
 				if !want[id] {
 					t.Errorf("unexpected match: %s (wanted %v)", id, c.wants)
@@ -274,6 +290,7 @@ func TestAudit_Q_SearchAcrossColumns(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Count: %v", err)
 			}
+
 			if n != len(c.wants) {
 				t.Errorf("Count: want %d, got %d", len(c.wants), n)
 			}
@@ -310,6 +327,7 @@ func TestAudit_Q_CombinesWithOtherFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
 	if len(got) != 1 || got[0].ID != "match" {
 		t.Fatalf("want exactly [match], got %v", got)
 	}
@@ -343,11 +361,13 @@ func TestAudit_Q_EscapesLikeMetacharacters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
 	if len(got) != 1 || got[0].ID != "literal-pct" {
 		ids := []string{}
 		for _, g := range got {
 			ids = append(ids, g.ID)
 		}
+
 		t.Fatalf("100%% search: want [literal-pct], got %v", ids)
 	}
 
@@ -357,6 +377,7 @@ func TestAudit_Q_EscapesLikeMetacharacters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List tag_: %v", err)
 	}
+
 	if len(got) != 1 || got[0].ID != "underscore" {
 		t.Fatalf("tag_ search: want [underscore], got %v", got)
 	}
@@ -379,6 +400,7 @@ func TestAudit_DeleteOlderThan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeleteOlderThan: %v", err)
 	}
+
 	if deleted != 2 {
 		t.Fatalf("deleted: want 2 (e-0, e-1), got %d", deleted)
 	}

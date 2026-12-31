@@ -36,6 +36,7 @@ func newApp(t *testing.T, auditDays, webhookDays int) (*fiber.App, *env.Runtime)
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Get("/api/settings/retention", h.GetRetention)
 	app.Put("/api/settings/retention", h.PutRetention)
+
 	return app, rt
 }
 
@@ -45,8 +46,10 @@ func get(t *testing.T, app *fiber.App, path string) (*http.Response, []byte) {
 	if err != nil {
 		t.Fatalf("app.Test GET: %v", err)
 	}
+
 	b := new(bytes.Buffer)
 	_, _ = b.ReadFrom(resp.Body)
+
 	return resp, b.Bytes()
 }
 
@@ -59,8 +62,10 @@ func putJSON(t *testing.T, app *fiber.App, path string, body any) (*http.Respons
 	if err != nil {
 		t.Fatalf("app.Test PUT: %v", err)
 	}
+
 	b := new(bytes.Buffer)
 	_, _ = b.ReadFrom(resp.Body)
+
 	return resp, b.Bytes()
 }
 
@@ -70,6 +75,7 @@ func TestGetRetention_DefaultsWhenUnset(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: %d body=%s", resp.StatusCode, body)
 	}
+
 	var got struct {
 		AuditDays         int  `json:"audit_days"`
 		WebhookDays       int  `json:"webhook_days"`
@@ -82,9 +88,11 @@ func TestGetRetention_DefaultsWhenUnset(t *testing.T) {
 	if got.AuditDays != 90 || got.WebhookDays != 7 {
 		t.Errorf("effective: %+v", got)
 	}
+
 	if got.AuditDefault != 90 || got.WebhookDefault != 7 {
 		t.Errorf("default echo: %+v", got)
 	}
+
 	if got.AuditOverridden || got.WebhookOverridden {
 		t.Errorf("nothing overridden yet: %+v", got)
 	}
@@ -100,16 +108,19 @@ func TestPutRetention_StoresOverrideAndReflectsInGet(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("PUT status: %d body=%s", resp.StatusCode, body)
 	}
+
 	// Direct DB check: the override row exists with value "30".
 	row, _ := rt.Store.Settings.Get(t.Context(), settingsmodel.KeyAuditRetentionDays)
 	if row == nil || row.Value != "30" {
 		t.Fatalf("settings row: got %+v", row)
 	}
+
 	// GET reflects the override.
 	resp2, body2 := get(t, app, "/api/settings/retention")
 	if resp2.StatusCode != 200 {
 		t.Fatalf("GET status: %d body=%s", resp2.StatusCode, body2)
 	}
+
 	var got struct {
 		AuditDays       int  `json:"audit_days"`
 		AuditOverridden bool `json:"audit_overridden"`
@@ -135,13 +146,16 @@ func TestPutRetention_ZeroClearsOverride(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("PUT 0 status: %d body=%s", resp.StatusCode, body)
 	}
+
 	row, _ := rt.Store.Settings.Get(t.Context(), settingsmodel.KeyAuditRetentionDays)
 	if row == nil {
 		t.Fatal("row should still exist with empty value, not be deleted")
 	}
+
 	if row.Value != "" {
 		t.Errorf("Value: want empty (default), got %q", row.Value)
 	}
+
 	// Effective falls back to YAML default.
 	if eff := settingsdomain.EffectiveAuditDays(t.Context(), rt); eff != 90 {
 		t.Errorf("effective post-clear: want 90, got %d", eff)
@@ -180,10 +194,12 @@ func TestPutRetention_BothFieldsAtOnce(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: %d body=%s", resp.StatusCode, body)
 	}
+
 	resp2, body2 := get(t, app, "/api/settings/retention")
 	if resp2.StatusCode != 200 {
 		t.Fatalf("GET: %d body=%s", resp2.StatusCode, body2)
 	}
+
 	var got struct {
 		AuditDays   int `json:"audit_days"`
 		WebhookDays int `json:"webhook_days"`
@@ -200,13 +216,16 @@ func TestPutRetention_WritesAuditRow(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d: %s", resp.StatusCode, body)
 	}
+
 	entries, err := rt.Store.Audit.List(t.Context(), auditmodel.ListFilter{Action: auditmodel.ActionRetentionUpdated, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(entries) != 1 {
 		t.Fatalf("want 1 audit row, got %d", len(entries))
 	}
+
 	if !strings.Contains(entries[0].Detail, `"audit_days":30`) {
 		t.Fatalf("detail missing values: %s", entries[0].Detail)
 	}
@@ -229,6 +248,7 @@ func TestRetention_JobLogRoundTrip(t *testing.T) {
 	if got.JobLogDays != 31 || got.JobLogDefault != 31 {
 		t.Fatalf("defaults: %+v", got)
 	}
+
 	if got.JobLogOverridden {
 		t.Fatalf("nothing overridden yet: %+v", got)
 	}
@@ -237,6 +257,7 @@ func TestRetention_JobLogRoundTrip(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("put: %d %s", resp.StatusCode, body)
 	}
+
 	_ = json.Unmarshal(body, &got)
 	if got.JobLogDays != 14 || !got.JobLogOverridden {
 		t.Fatalf("put response: %+v", got)

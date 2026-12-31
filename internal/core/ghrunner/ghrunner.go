@@ -30,6 +30,7 @@ import (
 const (
 	releasesURL     = "https://api.github.com/repos/actions/runner/releases/latest"
 	refreshInterval = 6 * time.Hour
+
 	// emptyCacheRetry is the poll cadence while no version is cached yet.
 	emptyCacheRetry = 1 * time.Minute
 	httpTimeout     = 10 * time.Second
@@ -54,6 +55,7 @@ func New(ctx context.Context) *Resolver {
 	if err := r.fetchOnce(ctx); err != nil {
 		slog.Warn("ghrunner: initial runner version fetch failed, will retry in background", "err", err)
 	}
+
 	return r
 }
 
@@ -68,6 +70,7 @@ func (r *Resolver) Start(ctx context.Context) {
 		if r.Latest() == "" {
 			interval = emptyCacheRetry
 		}
+
 		t := time.NewTicker(interval)
 		defer t.Stop()
 		for {
@@ -91,6 +94,7 @@ func (r *Resolver) Start(ctx context.Context) {
 func (r *Resolver) Latest() string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+
 	return r.version
 }
 
@@ -103,9 +107,11 @@ func (r *Resolver) Resolve(poolPin string) string {
 	if poolPin != "" {
 		return strings.TrimPrefix(poolPin, "v")
 	}
+
 	if r == nil {
 		return ""
 	}
+
 	return r.Latest()
 }
 
@@ -114,29 +120,35 @@ func (r *Resolver) fetchOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "pacer")
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("github returned %d", resp.StatusCode)
 	}
+
 	var body struct {
 		TagName string `json:"tag_name"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		return err
 	}
+
 	v := strings.TrimPrefix(body.TagName, "v")
 	if v == "" {
 		return fmt.Errorf("empty tag_name in release payload")
 	}
+
 	r.mu.Lock()
 	r.version = v
 	r.mu.Unlock()
 	slog.Info("ghrunner: cached latest runner version", "version", v)
+
 	return nil
 }

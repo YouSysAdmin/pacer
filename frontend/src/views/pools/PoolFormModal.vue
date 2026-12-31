@@ -22,9 +22,9 @@ const props = defineProps<{
   // The seeded draft. The modal copies it, so a cancelled edit leaves
   // the caller's object untouched.
   initial: PoolForm
-  // Pool id when editing; null for create and for a fork.
+  // Pool id when editing, null for create and for a fork.
   editing: string | null
-  // Source pool name when forking; '' otherwise. Title copy only.
+  // Source pool name when forking, '' otherwise. Title copy only.
   copyingFrom: string
   projects: Array<{ id: string; name: string }>
 }>()
@@ -50,7 +50,7 @@ watch(
 
 const liveHints = computed(() => buildHints(form))
 
-// The live hint wins while typing; the server's message covers rules
+// The live hint wins while typing. The server's message covers rules
 // the client doesn't know (uniqueness, AMI existence, anything the
 // EC2 API refuses).
 function hintFor(name: string): string {

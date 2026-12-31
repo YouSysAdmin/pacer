@@ -52,6 +52,7 @@ func AutoTLS(ac ACME) *tls.Config {
 	if !ac.Enable {
 		return nil
 	}
+
 	cache := ac.CacheDir
 	cache = cmp.Or(cache, "certs")
 	addr := ac.HTTPAddr
@@ -64,6 +65,7 @@ func AutoTLS(ac ACME) *tls.Config {
 	if len(ac.Hosts) > 0 {
 		m.HostPolicy = autocert.HostWhitelist(ac.Hosts...)
 	}
+
 	go func() {
 		// HTTPHandler(fallback) serves /.well-known/acme-challenge/*
 		// from the autocert cache and forwards everything else to
@@ -81,9 +83,10 @@ func AutoTLS(ac ACME) *tls.Config {
 			// Don't kill the whole process - the operator notices the
 			// missing challenge handler when cert issuance fails, and
 			// the orchestrator + reaper stay up in the meantime.
-			slog.Error("ACME HTTP server failed; cert issuance will not work", "err", err, "addr", addr)
+			slog.Error("ACME HTTP server failed, cert issuance will not work", "err", err, "addr", addr)
 		}
 	}()
+
 	return &tls.Config{GetCertificate: m.GetCertificate, MinVersion: tls.VersionTLS12}
 }
 
@@ -98,9 +101,11 @@ func redirectToHTTPS(hosts []string) http.Handler {
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
+
 		if len(hosts) > 0 && !slices.Contains(hosts, host) {
 			host = hosts[0]
 		}
+
 		target := "https://" + host + r.URL.RequestURI()
 		http.Redirect(w, r, target, http.StatusPermanentRedirect)
 	})
@@ -111,10 +116,12 @@ func LoadManualTLS(m ManualTLS) (*tls.Config, error) {
 	if m.CertFile == "" || m.KeyFile == "" {
 		return nil, nil
 	}
+
 	pair, err := tls.LoadX509KeyPair(m.CertFile, m.KeyFile)
 	if err != nil {
 		return nil, err
 	}
+
 	return &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}, nil
 }
 
@@ -134,10 +141,12 @@ func selfSignedRSA(fqdn string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
 	if err != nil {
 		return nil, err
 	}
+
 	now := time.Now()
 	tpl := &x509.Certificate{
 		SerialNumber:          serial,
@@ -154,6 +163,7 @@ func selfSignedRSA(fqdn string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	keyBytes := x509.MarshalPKCS1PrivateKey(priv)
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: keyBytes})
@@ -161,6 +171,7 @@ func selfSignedRSA(fqdn string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}, nil
 }
 
@@ -170,10 +181,12 @@ func selfSignedEd25519(fqdn string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 62))
 	if err != nil {
 		return nil, err
 	}
+
 	now := time.Now()
 	tpl := &x509.Certificate{
 		SerialNumber:          serial,
@@ -189,15 +202,18 @@ func selfSignedEd25519(fqdn string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	keyBytes, err := x509.MarshalPKCS8PrivateKey(priv)
 	if err != nil {
 		return nil, err
 	}
+
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyBytes})
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
 		return nil, err
 	}
+
 	return &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}, nil
 }

@@ -60,8 +60,8 @@ type project struct {
 	Tags                 map[string]string `json:"tags,omitempty"         validate:"omitempty,max=50,dive,keys,required,min=1,max=128,gha_safe,endkeys,max=256"`
 	Scope                string            `json:"scope,omitempty"        validate:"oneof=repo org"                                                  normalize:"normalize"`
 	OrgName              string            `json:"org_name,omitempty"     validate:"required_if=Scope org,omitempty,max=39,no_slash_or_space"        normalize:"trim"`
-	RunnerGroupID        int               `json:"runner_group_id,omitempty" validate:"min=0"`
-	Disabled             bool              `json:"disabled,omitempty"`
+	RunnerGroupID        int               `json:"runner_group_id,omitzero" validate:"min=0"`
+	Disabled             bool              `json:"disabled,omitzero"`
 	Pools                []pool            `json:"pools,omitempty"`
 	Repos                []repo            `json:"repos,omitempty"`
 }
@@ -76,9 +76,11 @@ func (p *project) Normalize() {
 		p.OrgName = ""
 		p.RunnerGroupID = 0
 	}
+
 	if p.MaxConcurrentRunners < 0 {
 		p.MaxConcurrentRunners = 0
 	}
+
 	if p.Tags == nil {
 		p.Tags = map[string]string{}
 	}
@@ -86,7 +88,7 @@ func (p *project) Normalize() {
 
 type pool struct {
 	Name                 string            `json:"name"                   validate:"required,min=1,max=128,runner_label_strict"`
-	IsDefault            bool              `json:"is_default,omitempty"`
+	IsDefault            bool              `json:"is_default,omitzero"`
 	Priority             int               `json:"priority"               validate:"min=0"`
 	AMIID                string            `json:"ami_id"                 validate:"required,min=1,max=32"`
 	InstanceTypes        []string          `json:"instance_types"         validate:"required,min=1,max=32,dive,min=1,max=64"`
@@ -96,8 +98,8 @@ type pool struct {
 	RootVolumeGB         int               `json:"root_volume_gb"         validate:"min=0"`
 	MaxRuntimeMinutes    int               `json:"max_runtime_minutes"    validate:"min=0"`
 	MaxConcurrentRunners int               `json:"max_concurrent_runners" validate:"min=0"`
-	Spot                 bool              `json:"spot,omitempty"`
-	SpotFallback         bool              `json:"spot_fallback,omitempty"`
+	Spot                 bool              `json:"spot,omitzero"`
+	SpotFallback         bool              `json:"spot_fallback,omitzero"`
 	SpawnMethod          string            `json:"spawn_method,omitempty"     validate:"oneof=fleet run_instances"                                    normalize:"normalize"`
 	AllocationStrategy   string            `json:"allocation_strategy,omitempty" validate:"oneof=cost lowest_price capacity priority"                    normalize:"normalize"`
 	ExtraLabels          []string          `json:"extra_labels,omitempty"         validate:"omitempty,max=32,dive,min=1,max=64,gha_safe,runner_label,not_self_hosted"`
@@ -105,7 +107,7 @@ type pool struct {
 	RunnerVersion        string            `json:"runner_version,omitempty"       validate:"omitempty,max=32"`
 	RunnerUser           string            `json:"runner_user,omitempty"          validate:"omitempty,max=32,posix_user"                                   normalize:"trim"`
 	UserDataExtra        string            `json:"user_data_extra,omitempty"      validate:"omitempty,max=32768"`
-	Disabled             bool              `json:"disabled,omitempty"`
+	Disabled             bool              `json:"disabled,omitzero"`
 }
 
 // Normalize mirrors pool/endpoint.go::input.Normalize. Defaults that
@@ -117,21 +119,27 @@ func (p *pool) Normalize() {
 	if p.AllocationStrategy == "" {
 		p.AllocationStrategy = "cost"
 	}
+
 	if p.MaxRuntimeMinutes <= 0 {
 		p.MaxRuntimeMinutes = 60
 	}
+
 	if p.MaxConcurrentRunners <= 0 {
 		p.MaxConcurrentRunners = 5
 	}
+
 	if p.RootVolumeGB < 0 {
 		p.RootVolumeGB = 0
 	}
+
 	if p.Priority <= 0 {
 		p.Priority = 100
 	}
+
 	if p.Tags == nil {
 		p.Tags = map[string]string{}
 	}
+
 	if len(p.ExtraLabels) > 0 {
 		trimmed := make([]string, 0, len(p.ExtraLabels))
 		for _, raw := range p.ExtraLabels {
@@ -139,8 +147,10 @@ func (p *pool) Normalize() {
 			if raw == "" {
 				continue
 			}
+
 			trimmed = append(trimmed, raw)
 		}
+
 		p.ExtraLabels = trimmed
 	}
 }
@@ -161,6 +171,7 @@ func (h *Handler) Export(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	snap := snapshot{
 		Version:    formatVersion,
 		ExportedAt: time.Now().UTC(),
@@ -172,16 +183,20 @@ func (h *Handler) Export(c *fiber.Ctx) error {
 		if err != nil {
 			return response.Internal(c, err)
 		}
+
 		for _, pl := range pools {
 			bp.Pools = append(bp.Pools, poolFromModel(pl))
 		}
+
 		repos, err := h.Runtime.Store.Repo.ListByProject(ctx, p.ID)
 		if err != nil {
 			return response.Internal(c, err)
 		}
+
 		for _, r := range repos {
 			bp.Repos = append(bp.Repos, repoFromModel(r))
 		}
+
 		snap.Projects = append(snap.Projects, bp)
 	}
 
@@ -189,6 +204,7 @@ func (h *Handler) Export(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionConfigExported, "config", "", audit.Detail(map[string]any{
 		"projects": len(snap.Projects),
 		"version":  formatVersion,
@@ -196,6 +212,7 @@ func (h *Handler) Export(c *fiber.Ctx) error {
 	filename := fmt.Sprintf("pacer-backup-%s.json", time.Now().UTC().Format("2006-01-02"))
 	c.Set(fiber.HeaderContentDisposition, fmt.Sprintf(`attachment; filename="%s"`, filename))
 	c.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+
 	return c.Status(fiber.StatusOK).Send(body)
 }
 
@@ -230,10 +247,12 @@ func (h *Handler) Import(c *fiber.Ctx) error {
 	if len(c.Body()) == 0 {
 		return response.BadRequest(c, "empty body")
 	}
+
 	var snap snapshot
 	if err := json.Unmarshal(c.Body(), &snap); err != nil {
 		return response.BadRequest(c, "invalid JSON: "+err.Error())
 	}
+
 	if snap.Version != formatVersion {
 		return response.BadRequest(c, fmt.Sprintf("unsupported backup version %d (this server expects %d)", snap.Version, formatVersion))
 	}
@@ -254,6 +273,7 @@ func (h *Handler) Import(c *fiber.Ctx) error {
 		"repos_updated":    result.Repos.Updated,
 		"errors":           len(result.Errors),
 	}))
+
 	return response.Success(c, result)
 }
 
@@ -269,44 +289,55 @@ func (h *Handler) applyProject(ctx context.Context, bp *project, result *importR
 	// scope -> "repo") pass oneof.
 	if err := validation.NormalizeAndValidate(bp); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %q: %s", bp.Name, validation.Summary(validation.Humanize(err))))
+
 		return
 	}
+
 	defaults := 0
 	for j := range bp.Pools {
 		if bp.Pools[j].IsDefault {
 			defaults++
 		}
 	}
+
 	if defaults > 1 {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s: %d pools marked is_default, at most one allowed", bp.Name, defaults))
+
 		return
 	}
 
 	existing, err := h.Runtime.Store.Project.GetByName(ctx, bp.Name)
 	if err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s: %v", bp.Name, err))
+
 		return
 	}
+
 	pmodel := projectModelFor(existing, bp)
 	if existing == nil {
 		result.Projects.Created++
 	} else {
 		result.Projects.Updated++
 	}
+
 	if err := h.Runtime.Store.Project.Put(ctx, pmodel); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s: %v", bp.Name, err))
+
 		return
 	}
 
 	existingPools, err := h.Runtime.Store.Pool.ListByProject(ctx, pmodel.ID)
 	if err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s: list pools: %v", bp.Name, err))
+
 		return
 	}
+
 	poolByName := make(map[string]*poolmodel.Pool, len(existingPools))
 	for _, pl := range existingPools {
 		poolByName[pl.Name] = pl
 	}
+
 	for j := range bp.Pools {
 		ip := &bp.Pools[j]
 		h.applyPool(ctx, pmodel, ip, poolByName, result)
@@ -321,8 +352,10 @@ func (h *Handler) applyProject(ctx context.Context, bp *project, result *importR
 func (h *Handler) applyPool(ctx context.Context, pmodel *projectmodel.Project, ip *pool, poolByName map[string]*poolmodel.Pool, result *importResult) {
 	if err := validation.NormalizeAndValidate(ip); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %q: %s", pmodel.Name, ip.Name, validation.Summary(validation.Humanize(err))))
+
 		return
 	}
+
 	// Mirror pool/endpoint.go::input.finalizeLabels: sanitize + dedupe
 	// extra_labels after validation so the persisted row matches what
 	// the runner will actually register with. Run after Validate so
@@ -336,10 +369,13 @@ func (h *Handler) applyPool(ctx context.Context, pmodel *projectmodel.Project, i
 	} else {
 		result.Pools.Updated++
 	}
+
 	if err := h.materializeLT(ctx, plmodel, pmodel.Name, pmodel.Tags); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %s: ec2lt: %v", pmodel.Name, ip.Name, err))
+
 		return
 	}
+
 	// Mirror pool/endpoint.go::ensureSingleDefault: the partial unique
 	// index on (project_id) WHERE is_default=1 rejects a second default,
 	// so flip the live sibling first. Otherwise Put fails after the LT
@@ -349,36 +385,47 @@ func (h *Handler) applyPool(ctx context.Context, pmodel *projectmodel.Project, i
 			if name == ip.Name || !sib.IsDefault {
 				continue
 			}
+
 			sib.IsDefault = false
 			if err := h.Runtime.Store.Pool.Put(ctx, sib); err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %s: clear default on %s: %v", pmodel.Name, ip.Name, name, err))
+
 				return
 			}
 		}
 	}
+
 	if err := h.Runtime.Store.Pool.Put(ctx, plmodel); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s pool %s: %v", pmodel.Name, ip.Name, err))
+
 		return
 	}
+
 	poolByName[ip.Name] = plmodel
 }
 
 func (h *Handler) applyRepo(ctx context.Context, pmodel *projectmodel.Project, ir *repo, result *importResult) {
 	if err := validation.NormalizeAndValidate(ir); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s repo %q: %s", pmodel.Name, ir.FullName, validation.Summary(validation.Humanize(err))))
+
 		return
 	}
+
 	// Same rule as repo/endpoint.go::Bind: org-scoped projects route
 	// by owner login and take no per-repo bindings.
 	if pmodel.Scope == projectmodel.ScopeOrg {
 		result.Errors = append(result.Errors, fmt.Sprintf("project %s repo %s: project is org-scoped, repos cannot be bound", pmodel.Name, ir.FullName))
+
 		return
 	}
+
 	existing, err := h.Runtime.Store.Repo.Get(ctx, ir.FullName)
 	if err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("repo %s: %v", ir.FullName, err))
+
 		return
 	}
+
 	r := &repomodel.Repo{
 		FullName:             ir.FullName,
 		ProjectID:            pmodel.ID,
@@ -391,6 +438,7 @@ func (h *Handler) applyRepo(ctx context.Context, pmodel *projectmodel.Project, i
 	} else {
 		result.Repos.Created++
 	}
+
 	if err := h.Runtime.Store.Repo.Put(ctx, r); err != nil {
 		result.Errors = append(result.Errors, fmt.Sprintf("repo %s: %v", ir.FullName, err))
 	}
@@ -404,6 +452,7 @@ func sanitizeAndDedupeLabels(in []string) []string {
 	if len(in) == 0 {
 		return in
 	}
+
 	out := make([]string, 0, len(in))
 	seen := make(map[string]bool, len(in))
 	for _, raw := range in {
@@ -411,9 +460,11 @@ func sanitizeAndDedupeLabels(in []string) []string {
 		if s == "" || seen[s] {
 			continue
 		}
+
 		seen[s] = true
 		out = append(out, s)
 	}
+
 	return out
 }
 
@@ -429,13 +480,17 @@ func (h *Handler) materializeLT(ctx context.Context, p *poolmodel.Pool, projectN
 		} else {
 			p.LaunchTemplateVersion++
 		}
+
 		return nil
 	}
+
 	runnerVersion := p.RunnerVersion
 	if h.Runtime.RunnerVersion != nil {
 		runnerVersion = h.Runtime.RunnerVersion.Resolve(p.RunnerVersion)
 	}
+
 	bootstrapToken, _ := h.Runtime.BootstrapAPIToken.Load().(string)
+
 	return ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, p, projectName, projectTags,
 		h.Runtime.Config.Server.PublicURL, runnerVersion, bootstrapToken)
 }
@@ -495,10 +550,12 @@ func projectModelFor(existing *projectmodel.Project, bp *project) *projectmodel.
 	if scope == "" {
 		scope = projectmodel.ScopeRepo
 	}
+
 	tags := bp.Tags
 	if tags == nil {
 		tags = map[string]string{}
 	}
+
 	if existing != nil {
 		existing.MaxConcurrentRunners = bp.MaxConcurrentRunners
 		existing.Tags = tags
@@ -506,8 +563,10 @@ func projectModelFor(existing *projectmodel.Project, bp *project) *projectmodel.
 		existing.OrgName = bp.OrgName
 		existing.RunnerGroupID = bp.RunnerGroupID
 		existing.Disabled = bp.Disabled
+
 		return existing
 	}
+
 	return &projectmodel.Project{
 		ID:                   uuid.New().String(),
 		Name:                 bp.Name,
@@ -546,8 +605,10 @@ func poolModelFor(existing *poolmodel.Pool, projectID string, ip *pool) *poolmod
 		existing.RunnerUser = ip.RunnerUser
 		existing.UserDataExtra = ip.UserDataExtra
 		existing.Disabled = ip.Disabled
+
 		return existing
 	}
+
 	return &poolmodel.Pool{
 		ID:                   uuid.New().String(),
 		ProjectID:            projectID,

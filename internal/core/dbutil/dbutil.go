@@ -24,6 +24,7 @@ func NullStr(s string) any {
 	if s == "" {
 		return nil
 	}
+
 	return s
 }
 
@@ -34,6 +35,7 @@ func NullTime(t *time.Time) any {
 	if t == nil {
 		return nil
 	}
+
 	return t.UTC()
 }
 
@@ -52,6 +54,7 @@ func BoolInt(b bool) int {
 	if b {
 		return 1
 	}
+
 	return 0
 }
 
@@ -68,6 +71,7 @@ func MustJSON(v any) []byte {
 	if err != nil {
 		panic(fmt.Sprintf("dbutil.MustJSON: %v (input: %#v)", err, v))
 	}
+
 	return b
 }
 
@@ -81,6 +85,7 @@ func MustUnmarshalJSON(raw string, v any) {
 	if raw == "" {
 		return
 	}
+
 	if err := json.Unmarshal([]byte(raw), v); err != nil {
 		panic(fmt.Sprintf("dbutil.MustUnmarshalJSON: %v (raw: %q)", err, raw))
 	}

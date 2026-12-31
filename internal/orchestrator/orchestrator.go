@@ -56,6 +56,7 @@ import (
 
 const (
 	PollInterval = 5 * time.Second
+
 	// callbackTokenGrace pads the pool's max_runtime so the
 	// /api/runner/complete callback can still authenticate after a
 	// long-running job.
@@ -85,6 +86,7 @@ const (
 	// + multi-subnet overrides. AWS picks an available combo using a
 	// price/capacity-aware allocation strategy. Recommended.
 	SpawnMethodFleet = "fleet"
+
 	// SpawnMethodRunInstances loops RunInstances over pool.InstanceTypes
 	// against pool.SubnetIDs[0] only. Kept as opt-down.
 	SpawnMethodRunInstances = "run_instances"
@@ -93,6 +95,7 @@ const (
 type Orchestrator struct {
 	Runtime *env.Runtime
 	HMACKey []byte
+
 	// subnetAZ caches subnetID -> availabilityZone resolutions so we
 	// hit DescribeSubnets at most once per subnet over the
 	// orchestrator's lifetime. CreateFleet's response echoes the
@@ -121,6 +124,7 @@ func (o *Orchestrator) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			slog.Info("orchestrator stopping")
+
 			return
 		case <-t.C:
 			o.safeTick(ctx)
@@ -134,6 +138,7 @@ func (o *Orchestrator) Run(ctx context.Context) {
 func (o *Orchestrator) safeTick(ctx context.Context) {
 	_ = safeTick(o.Runtime, orchestratorHealthComponent, func() error {
 		o.tick(ctx)
+
 		return nil
 	})
 }
@@ -154,18 +159,23 @@ func (o *Orchestrator) tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+
 		j, err := o.Runtime.Store.Job.Claim(ctx, time.Now().UTC())
 		if err != nil {
 			slog.Error("orchestrator: claim failed", "err", err)
+
 			return
 		}
+
 		if j == nil {
 			return // queue empty, all pools at cap, all projects disabled, or all jobs in backoff
 		}
+
 		spawnErr, capacityExhausted := o.spawn(ctx, j)
 		if spawnErr == nil && !capacityExhausted {
 			continue
 		}
+
 		if stop := o.handleSpawnOutcome(ctx, j, spawnErr, capacityExhausted); stop {
 			return
 		}
@@ -180,25 +190,31 @@ func (o *Orchestrator) handleSpawnOutcome(ctx context.Context, j *job.Job, spawn
 	defer cancel()
 	if capacityExhausted {
 		o.reschedule(wctx, j, spawnErr)
+
 		return false
 	}
+
 	// Shutdown racing the spawn is not a job failure. Requeue at
 	// once without burning an attempt and stop the drain.
 	if ctx.Err() != nil && errors.Is(spawnErr, ctx.Err()) {
 		if err := o.Runtime.Store.Job.Reschedule(wctx, j.ID, j.Attempts, time.Now().UTC()); err != nil {
 			slog.Error("orchestrator: requeue after cancellation failed", "job_id", j.ID, "err", err)
 		}
+
 		return true
 	}
+
 	slog.Error("orchestrator: spawn failed", "job_id", j.ID, "err", spawnErr)
 	if err := o.Runtime.Store.Job.MarkFailed(wctx, j.ID, "spawn", spawnErr.Error(), time.Now().UTC()); err != nil {
 		slog.Error("orchestrator: mark failed write failed, job may be stuck in claimed state",
 			"job_id", j.ID, "err", err)
 	}
+
 	o.auditAction(wctx, audit.ActionJobFailed, "job", j.ID, map[string]any{
 		"stage": "spawn",
 		"err":   spawnErr.Error(),
 	})
+
 	return false
 }
 
@@ -210,8 +226,10 @@ func (o *Orchestrator) reclaimStale(ctx context.Context) {
 	n, err := o.Runtime.Store.Job.ReclaimStale(ctx, time.Now().UTC().Add(-staleClaimAge))
 	if err != nil {
 		slog.Error("orchestrator: reclaim stale claims failed", "err", err)
+
 		return
 	}
+
 	if n > 0 {
 		slog.Warn("orchestrator: requeued stale claimed jobs", "count", n)
 	}
@@ -226,21 +244,26 @@ func (o *Orchestrator) reschedule(ctx context.Context, j *job.Job, lastErr error
 		msg := fmt.Sprintf("EC2 capacity exhausted after %d attempts (last err: %v)", attempts, lastErr)
 		slog.Warn("orchestrator: giving up after max attempts", "job_id", j.ID, "attempts", attempts, "err", lastErr)
 		if err := o.Runtime.Store.Job.MarkFailed(ctx, j.ID, "spawn", msg, time.Now().UTC()); err != nil {
-			slog.Error("orchestrator: mark failed write failed; job stuck in claimed state",
+			slog.Error("orchestrator: mark failed write failed, job stuck in claimed state",
 				"job_id", j.ID, "err", err)
 		}
+
 		o.auditAction(ctx, audit.ActionJobSpawnExhausted, "job", j.ID, map[string]any{
 			"attempts": attempts,
 			"err":      lastErr.Error(),
 		})
+
 		return
 	}
+
 	backoff := retryBackoff(j.Attempts)
 	nextRetryAt := time.Now().UTC().Add(backoff)
 	if err := o.Runtime.Store.Job.Reschedule(ctx, j.ID, attempts, nextRetryAt); err != nil {
 		slog.Error("orchestrator: reschedule failed", "job_id", j.ID, "err", err)
+
 		return
 	}
+
 	slog.Warn("orchestrator: capacity exhausted, rescheduled",
 		"job_id", j.ID, "attempts", attempts, "next_retry_in", backoff.String(), "last_err", lastErr)
 	o.auditAction(ctx, audit.ActionJobSpawnRetry, "job", j.ID, map[string]any{
@@ -264,6 +287,7 @@ func retryBackoff(attempt int) time.Duration {
 	if attempt < len(schedule) {
 		return schedule[attempt]
 	}
+
 	return 5 * time.Minute
 }
 
@@ -282,6 +306,7 @@ type spawnContext struct {
 	repoTags      map[string]string
 	callbackToken string
 	tokenHash     string
+
 	// spot is the market of the current launch. It differs from
 	// pool.Spot only while falling back to on-demand.
 	spot bool
@@ -311,23 +336,29 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 	if j.PoolID == "" {
 		return fmt.Errorf("job %s has no pool_id (webhook routing failure)", j.ID), false
 	}
+
 	pl, err := o.Runtime.Store.Pool.Get(ctx, j.PoolID)
 	if err != nil {
 		return fmt.Errorf("get pool: %w", err), false
 	}
+
 	if pl == nil {
 		return fmt.Errorf("pool %s no longer exists", j.PoolID), false
 	}
+
 	if pl.LaunchTemplateID == "" {
 		return fmt.Errorf("pool %s has no launch template (re-save it)", pl.Name), false
 	}
+
 	proj, err := o.Runtime.Store.Project.Get(ctx, j.ProjectID)
 	if err != nil {
 		return fmt.Errorf("get project: %w", err), false
 	}
+
 	if proj == nil {
 		return fmt.Errorf("project %s no longer exists", j.ProjectID), false
 	}
+
 	// Repo lookup is best-effort - if it's gone, fall back to no
 	// repo-level tags rather than failing the spawn.
 	rp, _ := o.Runtime.Store.Repo.Get(ctx, j.RepoFullName)
@@ -341,6 +372,7 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 		slog.Warn("orchestrator: pool.max_runtime_minutes out of range, clamping",
 			"pool", pl.Name, "configured", pl.MaxRuntimeMinutes, "clamped_to", pool.MaxRuntimeMinutesCap)
 	}
+
 	ttl := maxRuntime + callbackTokenGrace
 	token, hash := callback.Mint(j.ID, o.HMACKey, ttl)
 
@@ -369,6 +401,7 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 		return fmt.Errorf("invalid pool spawn_method %q (want %q or %q)",
 			method, SpawnMethodFleet, SpawnMethodRunInstances), false
 	}
+
 	result, exhaust, callErr := launch(ctx, sc)
 	if exhaust && pl.Spot && pl.SpotFallback && j.Attempts >= spotFallbackAfter {
 		slog.Warn("orchestrator: no spot capacity, trying on-demand",
@@ -380,11 +413,14 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 			// would without the fallback.
 			return fmt.Errorf("spot: %w, on-demand: %w", callErr, odErr), true
 		}
+
 		result, exhaust, callErr = odResult, false, nil
 	}
+
 	if exhaust {
 		return callErr, true
 	}
+
 	if callErr != nil {
 		return callErr, false
 	}
@@ -394,6 +430,7 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 	// becomes an untracked orphan.
 	bctx, cancel := detach(ctx)
 	defer cancel()
+
 	return o.recordSpawn(bctx, sc, result), false
 }
 
@@ -425,6 +462,7 @@ func (o *Orchestrator) recordSpawn(ctx context.Context, sc *spawnContext, r *spa
 		// DB row, so the reaper's ListAlive sweep won't touch it.
 		// Best-effort terminate to avoid an EBS-burn orphan.
 		o.rollbackOrphanInstance(ctx, sc, r, "instance_put", err)
+
 		return fmt.Errorf("instance store put: %w", err)
 	}
 
@@ -433,12 +471,13 @@ func (o *Orchestrator) recordSpawn(ctx context.Context, sc *spawnContext, r *spa
 		// /api/runner/register. The spawn would burn a full max_runtime
 		// before the reaper noticed. Roll back: terminate the instance
 		// and mark the local row terminated so the reaper skips it.
-		slog.Error("orchestrator: job stamp spawn failed; rolling back spawn",
+		slog.Error("orchestrator: job stamp spawn failed, rolling back spawn",
 			"job_id", sc.job.ID, "instance_id", r.InstanceID, "err", err)
 		o.rollbackInstance(ctx, r.InstanceID, sc.job.ID, "stamp_spawn", err)
 		if errors.Is(err, jobstore.ErrJobMissing) {
 			return fmt.Errorf("job stamp spawn: job row vanished mid-flight: %w", err)
 		}
+
 		return fmt.Errorf("job stamp spawn: %w", err)
 	}
 
@@ -454,6 +493,7 @@ func (o *Orchestrator) recordSpawn(ctx context.Context, sc *spawnContext, r *spa
 	slog.Info("orchestrator: spawned",
 		"job_id", sc.job.ID, "instance_id", r.InstanceID, "type", r.InstanceType,
 		"project", sc.project.Name, "pool", sc.pool.Name)
+
 	return nil
 }
 
@@ -463,15 +503,16 @@ func (o *Orchestrator) recordSpawn(ctx context.Context, sc *spawnContext, r *spa
 // (rate limits, IAM hiccups). The instance has no DB row, so the
 // reaper sweep can't help.
 func (o *Orchestrator) rollbackOrphanInstance(ctx context.Context, sc *spawnContext, r *spawnResult, stage string, cause error) {
-	slog.Error("orchestrator: instance store put failed; terminating orphan",
+	slog.Error("orchestrator: instance store put failed, terminating orphan",
 		"instance_id", r.InstanceID, "stage", stage, "err", cause)
 	_, terr := o.Runtime.EC2.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
 		InstanceIds: []string{r.InstanceID},
 	})
 	if terr != nil {
-		slog.Error("orchestrator: orphan terminate failed; clean up via EC2 console",
+		slog.Error("orchestrator: orphan terminate failed, clean up via EC2 console",
 			"instance_id", r.InstanceID, "err", terr)
 	}
+
 	o.auditAction(ctx, audit.ActionInstanceLaunched, "instance", r.InstanceID, map[string]any{
 		"orphan":       true,
 		"stage":        stage,
@@ -491,13 +532,15 @@ func (o *Orchestrator) rollbackInstance(ctx context.Context, instanceID, jobID, 
 	if _, terr := o.Runtime.EC2.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
 		InstanceIds: []string{instanceID},
 	}); terr != nil {
-		slog.Error("orchestrator: rollback terminate failed; clean up via EC2 console",
+		slog.Error("orchestrator: rollback terminate failed, clean up via EC2 console",
 			"instance_id", instanceID, "err", terr)
 	}
+
 	if err := o.Runtime.Store.Instance.UpdateState(ctx, instanceID, instance.StateTerminated, now); err != nil {
 		slog.Error("orchestrator: rollback update instance state failed",
 			"instance_id", instanceID, "err", err)
 	}
+
 	// terminated_at is stamped above. Finalize the job's cost
 	// against the actual billable window even though this row never
 	// successfully booked the spawn (the brief launch-then-rollback
@@ -505,6 +548,7 @@ func (o *Orchestrator) rollbackInstance(ctx context.Context, instanceID, jobID, 
 	if err := o.Runtime.Store.Job.FinalizeCost(ctx, instanceID); err != nil {
 		slog.Warn("orchestrator: rollback finalize cost failed", "instance_id", instanceID, "err", err)
 	}
+
 	o.auditAction(ctx, audit.ActionInstanceTerminated, "instance", instanceID, map[string]any{
 		"rollback": true,
 		"stage":    stage,
@@ -528,19 +572,23 @@ func (o *Orchestrator) resolveSubnetAZ(ctx context.Context, subnetID string) str
 	if subnetID == "" {
 		return ""
 	}
+
 	if v, ok := o.subnetAZ.Load(subnetID); ok {
 		return v.(string)
 	}
+
 	out, err := o.Runtime.EC2.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{
 		SubnetIds: []string{subnetID},
 	})
 	if err != nil || len(out.Subnets) == 0 {
 		return ""
 	}
+
 	az := aws.ToString(out.Subnets[0].AvailabilityZone)
 	if az != "" {
 		o.subnetAZ.Store(subnetID, az)
 	}
+
 	return az
 }
 
@@ -552,12 +600,15 @@ func (o *Orchestrator) snapshotPrice(ctx context.Context, instanceType, az strin
 	if o.Runtime.Pricing == nil {
 		return nil, ""
 	}
+
 	usd, model, err := o.Runtime.Pricing.AtLaunch(ctx, instanceType, az, spot)
 	if err != nil {
 		slog.Warn("orchestrator: pricing snapshot failed",
 			"instance_type", instanceType, "az", az, "spot", spot, "err", err)
+
 		return nil, ""
 	}
+
 	return &usd, model
 }
 
@@ -572,6 +623,7 @@ func (o *Orchestrator) snapshotPrice(ctx context.Context, instanceType, az strin
 // (see postLaunchTags).
 func buildTagSpecs(sc *spawnContext) []ec2types.TagSpecification {
 	tags := buildAllTags(sc)
+
 	return []ec2types.TagSpecification{
 		{ResourceType: ec2types.ResourceTypeInstance, Tags: tags},
 		{ResourceType: ec2types.ResourceTypeVolume, Tags: tags},
@@ -597,7 +649,9 @@ func buildAllTags(sc *spawnContext) []ec2types.Tag {
 	for k, v := range merged {
 		tags = append(tags, ec2types.Tag{Key: aws.String(k), Value: aws.String(v)})
 	}
+
 	tags = append(tags, ghaTags...)
+
 	return tags
 }
 
@@ -612,11 +666,13 @@ func isCapacityError(err error) bool {
 	if err == nil {
 		return false
 	}
+
 	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
 		if isCapacityErrorCode(apiErr.ErrorCode()) {
 			return true
 		}
 	}
+
 	return isCapacityErrorString(err.Error())
 }
 
@@ -645,10 +701,12 @@ func isCapacityErrorString(s string) bool {
 		if code == "Unsupported" {
 			continue
 		}
+
 		if strings.Contains(s, code) {
 			return true
 		}
 	}
+
 	// "Unsupported" alone is too broad as a substring. Match the
 	// message shape RunInstances uses for it.
 	return strings.Contains(s, "Unsupported:") || strings.HasSuffix(s, "Unsupported")

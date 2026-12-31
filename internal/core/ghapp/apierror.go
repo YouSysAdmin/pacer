@@ -12,7 +12,7 @@ import (
 )
 
 // bodyExcerptMax caps how much of GitHub's response body travels with
-// the error. GitHub's messages are one or two sentences; anything
+// the error. GitHub's messages are one or two sentences. Anything
 // longer is an HTML error page from a proxy, and the whole point is
 // that this string ends up in a job's failure_log where the operator
 // reads it.
@@ -22,7 +22,7 @@ const bodyExcerptMax = 512
 //
 // Typed rather than fmt.Errorf, because the caller has to make a
 // DECISION with it and a string cannot be asked questions. A runner
-// bootstrap that hits "GitHub is having a bad minute" should retry;
+// bootstrap that hits "GitHub is having a bad minute" should retry,
 // one that hits "this App no longer has access to the repo" should
 // fail immediately and say so, rather than burning 72 seconds of
 // billed instance time re-asking a question already answered.
@@ -32,6 +32,7 @@ type APIError struct {
 	Op         string
 	StatusCode int
 	Status     string
+
 	// Body is GitHub's own explanation, truncated. This is the part
 	// worth carrying: "Bad credentials" and "Resource not accessible
 	// by integration" are different problems with the same 403.
@@ -42,6 +43,7 @@ func (e *APIError) Error() string {
 	if e.Body == "" {
 		return fmt.Sprintf("%s: %s", e.Op, e.Status)
 	}
+
 	return fmt.Sprintf("%s: %s: %s", e.Op, e.Status, e.Body)
 }
 
@@ -84,7 +86,9 @@ func excerpt(body []byte) string {
 	if msg := githubMessage(body); msg != "" {
 		return truncate(msg)
 	}
+
 	s := strings.Join(strings.Fields(string(body)), " ")
+
 	return truncate(s)
 }
 
@@ -104,6 +108,7 @@ func githubMessage(body []byte) string {
 	if err := json.Unmarshal(body, &env); err != nil || env.Message == "" {
 		return ""
 	}
+
 	parts := []string{env.Message}
 	for _, e := range env.Errors {
 		switch {
@@ -113,7 +118,8 @@ func githubMessage(body []byte) string {
 			parts = append(parts, strings.TrimSpace(e.Resource+"."+e.Field+" "+e.Code))
 		}
 	}
-	return strings.Join(parts, "; ")
+
+	return strings.Join(parts, ", ")
 }
 
 func truncate(s string) string {
@@ -121,5 +127,6 @@ func truncate(s string) string {
 	if len(s) > bodyExcerptMax {
 		return s[:bodyExcerptMax] + "..."
 	}
+
 	return s
 }

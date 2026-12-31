@@ -28,11 +28,12 @@ func (m hookMinter) JITConfig(context.Context, int64, string, string, string, []
 	if m.onMint != nil {
 		m.onMint()
 	}
+
 	return "jit", 42, nil
 }
 
-func (m hookMinter) JITConfigOrg(context.Context, int64, string, string, []string, int) (string, int64, error) {
-	return m.JITConfig(nil, 0, "", "", "", nil, 0)
+func (m hookMinter) JITConfigOrg(ctx context.Context, _ int64, _ string, _ string, _ []string, _ int) (string, int64, error) {
+	return m.JITConfig(ctx, 0, "", "", "", nil, 0)
 }
 
 func displacedHarness(t *testing.T, onMint func(rt *env.Runtime)) (*harness, map[string]string) {
@@ -57,10 +58,12 @@ func displacedHarness(t *testing.T, onMint func(rt *env.Runtime)) (*harness, map
 		if err != nil || j == nil {
 			t.Fatalf("Job.Get: %v", err)
 		}
+
 		if err := rt.Store.Job.StampSpawn(t.Context(), id, "i-"+id, j.CallbackTokenHash, tok); err != nil {
 			t.Fatalf("StampSpawn: %v", err)
 		}
 	}
+
 	return &harness{app: app, rt: rt}, toks
 }
 
@@ -74,6 +77,7 @@ func (h *harness) bootstrap(t *testing.T, instanceID string) *http.Response {
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return resp
 }
 
@@ -84,6 +88,7 @@ func displace(t *testing.T, rt *env.Runtime) {
 	if err := rt.Store.Job.BindRunnerInstance(t.Context(), "X", "i-Yy"); err != nil {
 		t.Fatalf("BindRunnerInstance: %v", err)
 	}
+
 	if err := rt.Store.Job.MarkRunning(t.Context(), "X", "i-X", time.Now()); err != nil {
 		t.Fatalf("MarkRunning: %v", err)
 	}
@@ -91,6 +96,7 @@ func displace(t *testing.T, rt *env.Runtime) {
 
 func registerX(t *testing.T, h *harness, tok string) int {
 	t.Helper()
+
 	return h.postJSON(t, "/api/runner/register", map[string]any{
 		"job_id": "X", "instance_id": "i-X", "callback_token": tok,
 	}).StatusCode
@@ -105,17 +111,21 @@ func TestDisplacedInstance_BootstrapsAndRegisters(t *testing.T) {
 				t.Fatalf("MarkCompleted: %v", err)
 			}
 		}
+
 		before, _ := h.rt.Store.Job.Get(t.Context(), "X")
 
 		if got := h.bootstrap(t, "i-X").StatusCode; got != 200 {
 			t.Fatalf("finished=%v bootstrap: want 200, got %d", finished, got)
 		}
+
 		if got := h.bootstrap(t, "i-X").StatusCode; got != 410 {
 			t.Fatalf("finished=%v second bootstrap: want 410, got %d", finished, got)
 		}
+
 		if got := registerX(t, h, toks["X"]); got != 200 {
 			t.Fatalf("finished=%v register: want 200, got %d", finished, got)
 		}
+
 		if got := registerX(t, h, toks["X"]); got != 409 {
 			t.Fatalf("finished=%v second register: want 409, got %d", finished, got)
 		}
@@ -124,6 +134,7 @@ func TestDisplacedInstance_BootstrapsAndRegisters(t *testing.T) {
 		if inst.State != instancemodel.StateRunning || inst.GHRunnerID != 42 {
 			t.Fatalf("instance not registered: %+v", inst)
 		}
+
 		after, _ := h.rt.Store.Job.Get(t.Context(), "X")
 		if after.Status != before.Status || after.RunnerInstanceID != "i-Yy" {
 			t.Fatalf("job X changed by a spare registering: %+v", after)
@@ -137,6 +148,7 @@ func TestDisplacedInstance_GoneWhenNothingWaits(t *testing.T) {
 	if err := h.rt.Store.Job.MarkCancelled(t.Context(), "Yy", "github", "cancelled", time.Now()); err != nil {
 		t.Fatalf("MarkCancelled: %v", err)
 	}
+
 	if got := h.bootstrap(t, "i-X").StatusCode; got != 410 {
 		t.Fatalf("want 410, got %d", got)
 	}
@@ -156,6 +168,7 @@ func TestDisplacedInstance_IgnoresOtherReposUnlessOrgScoped(t *testing.T) {
 	if got := h.bootstrap(t, "i-X").StatusCode; got != 410 {
 		t.Fatalf("repo scope: want 410, got %d", got)
 	}
+
 	exec(`UPDATE projects SET scope = 'org', org_name = 'octocat'`)
 	if got := h.bootstrap(t, "i-X").StatusCode; got != 200 {
 		t.Fatalf("org scope: want 200, got %d", got)
@@ -167,6 +180,7 @@ func TestCancelledJob_StillRefusesItsInstance(t *testing.T) {
 	if err := h.rt.Store.Job.MarkCancelled(t.Context(), "X", "github", "cancelled", time.Now()); err != nil {
 		t.Fatalf("MarkCancelled: %v", err)
 	}
+
 	if got := h.bootstrap(t, "i-X").StatusCode; got != 410 {
 		t.Fatalf("want 410, got %d", got)
 	}
@@ -186,6 +200,7 @@ func TestRegister_CancelledWhileMinting(t *testing.T) {
 	if got := registerX(t, h, toks["X"]); got != 409 {
 		t.Fatalf("want 409, got %d", got)
 	}
+
 	j, _ := h.rt.Store.Job.Get(t.Context(), "X")
 	if j.Status != jobmodel.StatusCancelled {
 		t.Fatalf("status: want cancelled, got %q", j.Status)

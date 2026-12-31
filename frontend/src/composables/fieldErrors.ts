@@ -26,7 +26,7 @@ export function useFieldErrors() {
     for (const fe of fields) {
       if (!fe?.field || !fe?.message) continue
       // Multiple rules failing on one field both deserve to be read.
-      next[fe.field] = next[fe.field] ? next[fe.field] + '; ' + fe.message : fe.message
+      next[fe.field] = next[fe.field] ? next[fe.field] + '. ' + fe.message : fe.message
     }
     errors.value = next
 

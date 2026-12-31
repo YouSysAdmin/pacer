@@ -30,9 +30,11 @@ type Pool struct {
 	MaxRuntimeMinutes    int      `json:"max_runtime_minutes"`
 	MaxConcurrentRunners int      `json:"max_concurrent_runners"`
 	Spot                 bool     `json:"spot"`
+
 	// SpotFallback allows on-demand launches while spot capacity is
 	// unavailable. Only meaningful when Spot is set.
 	SpotFallback bool `json:"spot_fallback"`
+
 	// SpawnMethod selects how the orchestrator launches instances:
 	//   "fleet"          - CreateFleet(Type=instant). LT carries the
 	//                      static shape, Overrides pass every
@@ -46,6 +48,7 @@ type Pool struct {
 	// Spot at materialize time). With SpotFallback the LT names no
 	// market and each launch does. The two axes are orthogonal.
 	SpawnMethod string `json:"spawn_method,omitempty"`
+
 	// AllocationStrategy controls how Fleet picks among the (type,
 	// subnet) overrides. Only meaningful when SpawnMethod="fleet".
 	//   "cost"          - lowest-price (on-demand) / price-capacity-
@@ -70,6 +73,7 @@ type Pool struct {
 	//                     spot, capacity is still the first concern -
 	//                     priority is a tiebreaker.
 	AllocationStrategy string `json:"allocation_strategy,omitempty"`
+
 	// ExtraLabels are operator-supplied runner labels appended to the
 	// auto-derived [self-hosted, <project>, <pool>, <owner>-<repo>]
 	// set.  Use them for cross-cutting capability tags ("gpu", "arm64",
@@ -79,11 +83,13 @@ type Pool struct {
 	// namespace clean.
 	ExtraLabels []string          `json:"extra_labels,omitempty"`
 	Tags        map[string]string `json:"tags"`
+
 	// RunnerVersion pins the actions/runner release the pool's
 	// instances download at boot.  Empty string = use the
 	// server-cached latest from internal/core/ghrunner.  Format is
 	// the bare semver ("2.319.1"), no leading "v".
 	RunnerVersion string `json:"runner_version,omitempty"`
+
 	// RunnerUser is the OS user the actions/runner runs as on
 	// spawned instances.  Empty = root (with RUNNER_ALLOW_RUNASROOT=1).
 	// Set to a non-root user (e.g. "admin", "ec2-user", "ubuntu")
@@ -93,7 +99,7 @@ type Pool struct {
 	RunnerUser            string    `json:"runner_user,omitempty"`
 	UserDataExtra         string    `json:"user_data_extra,omitempty"`
 	LaunchTemplateID      string    `json:"launch_template_id,omitempty"`
-	LaunchTemplateVersion int       `json:"launch_template_version,omitempty"`
+	LaunchTemplateVersion int       `json:"launch_template_version,omitzero"`
 	Disabled              bool      `json:"disabled"`
 	CreatedAt             time.Time `json:"created_at"`
 	UpdatedAt             time.Time `json:"updated_at"`
@@ -110,5 +116,6 @@ func (p *Pool) EffectiveMaxRuntime() time.Duration {
 	if p == nil || p.MaxRuntimeMinutes <= 0 || p.MaxRuntimeMinutes > MaxRuntimeMinutesCap {
 		return time.Duration(MaxRuntimeMinutesCap) * time.Minute
 	}
+
 	return time.Duration(p.MaxRuntimeMinutes) * time.Minute
 }

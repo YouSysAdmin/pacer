@@ -50,6 +50,7 @@ func registerWith(t *testing.T, mintErr error) (*http.Response, string) {
 		Error string `json:"error"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&body)
+
 	return resp, body.Error
 }
 
@@ -68,9 +69,11 @@ func TestRegister_PermanentGitHubRefusalIsNotRetryable(t *testing.T) {
 	if resp.StatusCode != http.StatusFailedDependency {
 		t.Fatalf("status: got %d, want 424", resp.StatusCode)
 	}
+
 	if !strings.Contains(msg, "Resource not accessible by integration") {
 		t.Fatalf("message must carry GitHub's reason, got %q", msg)
 	}
+
 	if !strings.Contains(msg, "403") {
 		t.Fatalf("message must carry the upstream status, got %q", msg)
 	}
@@ -87,6 +90,7 @@ func TestRegister_TemporaryGitHubFailureIsRetryable(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("status: got %d, want 503", resp.StatusCode)
 	}
+
 	if !strings.Contains(msg, "502") {
 		t.Fatalf("message should name the upstream status, got %q", msg)
 	}
@@ -100,6 +104,7 @@ func TestRegister_NonAPIErrorStillReported(t *testing.T) {
 	if resp.StatusCode != http.StatusFailedDependency {
 		t.Fatalf("status: got %d, want 424", resp.StatusCode)
 	}
+
 	if !strings.Contains(msg, "no such host") {
 		t.Fatalf("message: got %q", msg)
 	}
@@ -129,15 +134,19 @@ func TestRegister_FailureIsAudited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(entries) != 1 {
 		t.Fatalf("audit rows: got %d, want 1", len(entries))
 	}
+
 	if !strings.Contains(entries[0].Detail, "Bad credentials") {
 		t.Fatalf("audit detail must carry the reason, got %q", entries[0].Detail)
 	}
+
 	if !strings.Contains(entries[0].Detail, `"temporary":false`) {
 		t.Fatalf("audit detail must record retryability, got %q", entries[0].Detail)
 	}
+
 	if entries[0].TargetID != "j-audit" {
 		t.Fatalf("audit target: got %q", entries[0].TargetID)
 	}
@@ -149,7 +158,7 @@ func TestRegister_FailureIsAudited(t *testing.T) {
 // version it no longer accepts, a consumed JIT config) left no trace
 // anywhere.
 //
-// The log is kept; the VERDICT is not ours to write while GitHub is
+// The log is kept. The VERDICT is not ours to write while GitHub is
 // still tracking the job - see
 // TestError_RunReportDoesNotOverrideWebhookOutcome.
 func TestError_RunStageAttachesLog(t *testing.T) {
@@ -173,17 +182,21 @@ func TestError_RunStageAttachesLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if j.FailureStage != "run" {
 		t.Fatalf("stage: got %q, want run", j.FailureStage)
 	}
+
 	if !strings.Contains(j.FailureLog, "no longer supported") {
 		t.Fatalf("log not stored: %q", j.FailureLog)
 	}
+
 	// The old message said "bootstrap exit=1 line=0" for this, which
 	// named the wrong phase and a line number that means nothing.
 	if strings.Contains(j.FailureMessage, "line") {
 		t.Fatalf("run failures carry no line number, got %q", j.FailureMessage)
 	}
+
 	if !strings.Contains(j.FailureMessage, "actions-runner exited 1") {
 		t.Fatalf("message: got %q", j.FailureMessage)
 	}
@@ -234,12 +247,15 @@ func TestError_RunReportDoesNotOverrideWebhookOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if j.Status != jobmodel.StatusRunning {
 		t.Fatalf("status must stay with the webhook, got %q", j.Status)
 	}
+
 	if !strings.Contains(j.FailureLog, "error code 1") {
 		t.Fatalf("log must still be attached, got %q", j.FailureLog)
 	}
+
 	if j.FailureStage != "run" {
 		t.Fatalf("stage: got %q", j.FailureStage)
 	}
@@ -248,10 +264,12 @@ func TestError_RunReportDoesNotOverrideWebhookOutcome(t *testing.T) {
 	if err := h.rt.Store.Job.MarkCompleted(t.Context(), "j-race", time.Now().UTC()); err != nil {
 		t.Fatalf("webhook could not finalize: %v", err)
 	}
+
 	j, _ = h.rt.Store.Job.Get(t.Context(), "j-race")
 	if j.Status != jobmodel.StatusCompleted {
 		t.Fatalf("final status: got %q, want completed", j.Status)
 	}
+
 	// And the log survives the transition, which is the whole point
 	// of attaching it separately.
 	if !strings.Contains(j.FailureLog, "error code 1") {
@@ -275,6 +293,7 @@ func TestError_PreRunningStillMarksFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if j.Status != jobmodel.StatusFailed {
 		t.Fatalf("status: got %q, want failed", j.Status)
 	}

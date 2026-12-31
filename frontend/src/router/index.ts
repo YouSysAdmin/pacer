@@ -88,7 +88,7 @@ router.afterEach((to, _from, failure) => {
   document.title = title ? `${title} - Pacer` : 'Pacer'
 })
 
-// A deploy replaces the hashed chunk files; a tab that kept the old
+// A deploy replaces the hashed chunk files. A tab that kept the old
 // shell open then fails to lazy-import a view. Reload once to pick up
 // the new build instead of showing a dead navigation. The sessionStorage
 // flag prevents a reload loop when the chunk is genuinely gone.
@@ -99,7 +99,7 @@ router.onError((error, to) => {
     if (sessionStorage.getItem(key)) return
     sessionStorage.setItem(key, '1')
   } catch {
-    // storage unavailable; a reload loop is worse than a dead link
+    // storage unavailable. A reload loop is worse than a dead link
     return
   }
   window.location.href = to.fullPath

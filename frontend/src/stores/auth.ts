@@ -4,7 +4,7 @@
 
 // Who is signed in, for the sidebar foot and nothing else.
 //
-// The session itself is an HttpOnly cookie; there is no token in JS.
+// The session itself is an HttpOnly cookie. There is no token in JS.
 // Route protection stays with api/client.ts (401 -> /login?next=) and
 // the server-side middleware - this store only answers "what should
 // the sidebar say".

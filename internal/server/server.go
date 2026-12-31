@@ -70,9 +70,11 @@ func New(opts Options) (*Server, error) {
 	if tlsCfg != nil {
 		app.Use(hstsHeader)
 	}
+
 	app.Use(slogfiber.NewWithFilters(opts.Runtime.Log, accessLogFilters()...))
 
 	registerRoutes(app, opts.Runtime)
+
 	return &Server{app: app, rt: opts.Runtime, tlsCfg: tlsCfg}, nil
 }
 
@@ -88,10 +90,14 @@ func (s *Server) Start() error {
 		if err != nil {
 			return fmt.Errorf("tls listen %s: %w", addr, err)
 		}
+
 		slog.Info("server start", "addr", addr, "tls", mode)
+
 		return s.app.Listener(ln)
 	}
+
 	slog.Info("server start", "addr", addr, "tls", "none")
+
 	return s.app.Listen(addr)
 }
 
@@ -117,6 +123,7 @@ func safeRecover(c *fiber.Ctx) (err error) {
 			err = response.Internal(c, nil)
 		}
 	}()
+
 	return c.Next()
 }
 
@@ -157,6 +164,7 @@ func securityHeaders(c *fiber.Ctx) error {
 			"frame-ancestors 'none'; "+
 			"base-uri 'self'; "+
 			"form-action 'self'")
+
 	return c.Next()
 }
 
@@ -164,6 +172,7 @@ func securityHeaders(c *fiber.Ctx) error {
 // plain-HTTP deployment behind a proxy is not accidentally pinned.
 func hstsHeader(c *fiber.Ctx) error {
 	c.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
 	return c.Next()
 }
 

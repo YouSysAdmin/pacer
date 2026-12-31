@@ -27,6 +27,7 @@ type Instance struct {
 	AZ           string `json:"az,omitempty"`
 	State        State  `json:"state"`
 	Spot         bool   `json:"spot"`
+
 	// PricePerHour + PriceModel are the launch-time snapshot.
 	// Nil PricePerHour means the pricing fetch failed - cost rollups
 	// then leave estimated_cost_usd NULL for jobs that ran on this
@@ -38,6 +39,7 @@ type Instance struct {
 	RegisteredAt *time.Time `json:"registered_at,omitempty"`
 	TerminatedAt *time.Time `json:"terminated_at,omitempty"`
 	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
+
 	// GHRunnerID is GitHub's integer runner identity, returned by
 	// generate-jitconfig at register time. The reaper uses it to
 	// DELETE the runner from GitHub when the instance is lost so

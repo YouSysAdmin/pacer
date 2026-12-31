@@ -155,21 +155,28 @@ func (h *Handler) Bootstrap(c *fiber.Ctx) error {
 	if !h.checkBootstrapToken(c) {
 		return nil // 401 already written
 	}
+
 	in, err := validation.BindAndValidate[bootstrapInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
+
 	token, jobID, err := h.Runtime.Store.Job.ConsumeBootstrap(c.UserContext(), in.InstanceID, bootstrapTTL, time.Now().UTC())
 	if err != nil {
 		if errors.Is(err, jobstore.ErrBootstrapUnavailable) {
 			slog.Info("runner.bootstrap: no eligible job row",
 				"instance_id", in.InstanceID, "client_ip", c.IP())
+
 			return response.Gone(c, "bootstrap unavailable")
 		}
+
 		return response.Internal(c, err)
 	}
+
 	slog.Info("runner.bootstrap: token issued", "job_id", jobID, "instance_id", in.InstanceID)
+
 	return response.Success(c, fiber.Map{
 		"callback_token": token,
 		"job_id":         jobID,
@@ -187,19 +194,23 @@ func (h *Handler) checkBootstrapToken(c *fiber.Ctx) bool {
 		// rather than letting unauthenticated requests through.
 		slog.Error("runner.bootstrap: server has no bootstrap_api_token loaded")
 		_ = response.Unauthorized(c, "bootstrap not configured")
+
 		return false
 	}
-	hdr := c.Get("Authorization")
-	const prefix = "Bearer "
-	if !strings.HasPrefix(hdr, prefix) {
+
+	got, ok := strings.CutPrefix(c.Get("Authorization"), "Bearer ")
+	if !ok {
 		_ = response.Unauthorized(c, "missing bearer token")
+
 		return false
 	}
-	got := hdr[len(prefix):]
+
 	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
 		_ = response.Unauthorized(c, "invalid bearer token")
+
 		return false
 	}
+
 	return true
 }
 
@@ -211,6 +222,7 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[registerInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
 
@@ -218,10 +230,12 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if j == nil {
 		return nil // response already written by authenticate
 	}
+
 	displaced := isDisplaced(j)
 	if j.Status != job.StatusClaimed && !displaced {
 		return response.BadRequest(c, fmt.Sprintf("job in status %q, expected claimed", j.Status))
 	}
+
 	// Bind the caller to the instance the orchestrator actually
 	// launched for this job (stamped by StampSpawn). Without this, a
 	// caller holding a valid token could register under another
@@ -232,6 +246,7 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if j.InstanceID != "" && in.InstanceID != j.InstanceID {
 		slog.Warn("runner.register: instance_id mismatch",
 			"job_id", j.ID, "want", j.InstanceID, "got", in.InstanceID, "client_ip", c.IP())
+
 		return response.Unauthorized(c, "instance_id does not match job")
 	}
 
@@ -242,6 +257,7 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 		if err != nil {
 			return response.Internal(c, err)
 		}
+
 		if inst == nil || inst.State != instancemodel.StateStarting {
 			return response.Conflict(c, "instance already registered or gone")
 		}
@@ -255,13 +271,16 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if proj == nil {
 		return response.Internal(c, fmt.Errorf("project %s missing for job %s", j.ProjectID, j.ID))
 	}
+
 	pl, err := h.Runtime.Store.Pool.Get(c.UserContext(), j.PoolID)
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if pl == nil {
 		return response.Internal(c, fmt.Errorf("pool %s missing for job %s", j.PoolID, j.ID))
 	}
@@ -284,9 +303,11 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 		if splitErr != nil {
 			return response.Internal(c, splitErr)
 		}
+
 		labels = pool.RunnerLabels(proj.Name, pl.Name, j.RepoFullName, pl.ExtraLabels)
 		jitConfig, ghRunnerID, err = h.GHApp.JITConfig(c.UserContext(), j.InstallationID, owner, name, runnerName, labels, 1)
 	}
+
 	if err != nil {
 		return h.jitConfigFailed(c, j, runnerName, err)
 	}
@@ -295,6 +316,7 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if err := h.Runtime.Store.Instance.StampRegistration(c.UserContext(), in.InstanceID, in.InstanceType, in.AZ, ghRunnerID, now); err != nil {
 		return response.Internal(c, err)
 	}
+
 	// A displaced job already has its status from GitHub.
 	if !displaced {
 		err := h.Runtime.Store.Job.MarkRunning(c.UserContext(), j.ID, in.InstanceID, now)
@@ -305,14 +327,17 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 			if getErr != nil {
 				return response.Internal(c, getErr)
 			}
+
 			if cur == nil || !isDisplaced(cur) {
 				return response.Conflict(c, "job already started")
 			}
+
 			displaced = true
 		} else if err != nil {
 			return response.Internal(c, err)
 		}
 	}
+
 	if err := h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 		ID:         uuid.New().String(),
 		Action:     audit.ActionInstanceRegistered,
@@ -336,6 +361,7 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 
 	slog.Info("runner registered", "job_id", j.ID, "instance_id", in.InstanceID,
 		"type", in.InstanceType, "pool", pl.Name, "displaced", displaced)
+
 	return response.Success(c, fiber.Map{"jit_config": jitConfig})
 }
 
@@ -357,9 +383,11 @@ func failureMessage(stage string, exitCode, line int) string {
 	if stage == stageRun {
 		return fmt.Sprintf("actions-runner exited %d", exitCode)
 	}
+
 	if line > 0 {
 		return fmt.Sprintf("script exit=%d at line %d", exitCode, line)
 	}
+
 	return fmt.Sprintf("script exit=%d", exitCode)
 }
 
@@ -405,6 +433,7 @@ func (h *Handler) jitConfigFailed(c *fiber.Ctx, j *job.Job, runnerName string, e
 		// budget rides out a GitHub blip without us saying anything.
 		return response.ServiceUnavailable(c, reason)
 	}
+
 	return response.FailedDependency(c, reason)
 }
 
@@ -416,6 +445,7 @@ func (h *Handler) Complete(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[completeInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
 
@@ -423,6 +453,7 @@ func (h *Handler) Complete(c *fiber.Ctx) error {
 	if j == nil {
 		return nil
 	}
+
 	// Lifecycle gate (layer 3 of the callback contract). The webhook
 	// often lands first, so completed/failed/cancelled are normal here
 	// - the instance really did run and its termination + final cost
@@ -436,6 +467,7 @@ func (h *Handler) Complete(c *fiber.Ctx) error {
 	default:
 		slog.Warn("runner.complete: rejected for job status",
 			"job_id", j.ID, "status", j.Status, "client_ip", c.IP())
+
 		return response.Conflict(c, fmt.Sprintf("job in status %q", j.Status))
 	}
 
@@ -446,6 +478,7 @@ func (h *Handler) Complete(c *fiber.Ctx) error {
 			slog.Warn("runner.complete: instance update failed",
 				"job_id", j.ID, "instance_id", instanceID, "err", err)
 		}
+
 		// Refine the cost estimate with the actual billable window
 		// (terminated_at - launched_at) now that terminated_at is
 		// stamped. The earlier MarkCompleted/MarkFailed estimate
@@ -456,6 +489,7 @@ func (h *Handler) Complete(c *fiber.Ctx) error {
 				"job_id", j.ID, "instance_id", instanceID, "err", err)
 		}
 	}
+
 	if err := h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 		ID:         uuid.New().String(),
 		Action:     audit.ActionInstanceTerminated,
@@ -470,6 +504,7 @@ func (h *Handler) Complete(c *fiber.Ctx) error {
 	}); err != nil {
 		slog.Warn("runner.complete: audit put failed", "job_id", j.ID, "err", err)
 	}
+
 	return response.NoContent(c)
 }
 
@@ -506,9 +541,11 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 			return response.BadRequest(c, "request body too large")
 		}
 	}
+
 	in, err := validation.BindAndValidate[errorInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
 
@@ -516,6 +553,7 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 	if j == nil {
 		return nil
 	}
+
 	// Lifecycle gate (layer 3 of the callback contract). Only in-flight
 	// jobs may be failed from the instance side. The callback token
 	// outlives the job by design (max_runtime + slack), so without this
@@ -529,6 +567,7 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 	default:
 		slog.Warn("runner.error: rejected for job status",
 			"job_id", j.ID, "status", j.Status, "client_ip", c.IP())
+
 		return response.Conflict(c, fmt.Sprintf("job in status %q", j.Status))
 	}
 
@@ -540,6 +579,7 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 		// of the captured output.
 		logBody = "...[truncated]...\n" + logBody[len(logBody)-failureLogMaxBytes:]
 	}
+
 	msg := failureMessage(stage, in.ExitCode, in.Line)
 
 	now := time.Now().UTC()
@@ -556,8 +596,10 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 		if err := h.Runtime.Store.Job.AttachFailureLog(c.UserContext(), j.ID, stage, msg, logBody); err != nil {
 			return response.Internal(c, err)
 		}
+
 		slog.Info("runner.error: log attached, outcome left to the webhook",
 			"job_id", j.ID, "stage", stage, "exit_code", in.ExitCode)
+
 		return response.NoContent(c)
 	}
 
@@ -565,13 +607,16 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 		if errors.Is(err, jobstore.ErrStatusConflict) {
 			return response.Conflict(c, "job already finalized")
 		}
+
 		return response.Internal(c, err)
 	}
+
 	if instanceID := h.callerInstance(j); instanceID != "" {
 		if err := h.Runtime.Store.Instance.UpdateState(c.UserContext(), instanceID, "terminated", now); err != nil {
 			slog.Warn("runner.error: instance update failed",
 				"job_id", j.ID, "instance_id", instanceID, "err", err)
 		}
+
 		// See Complete: refine cost using the now-stamped
 		// terminated_at. Bootstrap-fail instances usually terminate
 		// almost immediately, so the change is small but consistent.
@@ -580,6 +625,7 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 				"job_id", j.ID, "instance_id", instanceID, "err", err)
 		}
 	}
+
 	if err := h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 		ID:         uuid.New().String(),
 		Action:     audit.ActionJobFailed,
@@ -595,7 +641,9 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 	}); err != nil {
 		slog.Warn("runner.error: audit put failed", "job_id", j.ID, "err", err)
 	}
+
 	slog.Warn("runner bootstrap failed", "job_id", j.ID, "stage", stage, "exit", in.ExitCode)
+
 	return response.NoContent(c)
 }
 
@@ -624,22 +672,30 @@ func (h *Handler) authenticate(c *fiber.Ctx, jobID, token string) *job.Job {
 	parsedJobID, ok := callback.Verify(token, h.HMACKey)
 	if !ok || parsedJobID != jobID {
 		_ = response.Unauthorized(c, "invalid callback_token")
+
 		return nil
 	}
+
 	j, err := h.Runtime.Store.Job.Get(c.UserContext(), jobID)
 	if err != nil {
 		_ = response.Internal(c, err)
+
 		return nil
 	}
+
 	if j == nil {
 		_ = response.NotFound(c, "job not found")
+
 		return nil
 	}
+
 	want := callback.Hash(token)
 	if subtle.ConstantTimeCompare([]byte(j.CallbackTokenHash), []byte(want)) != 1 {
 		_ = response.Unauthorized(c, "callback_token mismatch")
+
 		return nil
 	}
+
 	return j
 }
 
@@ -648,5 +704,6 @@ func splitRepoFullName(s string) (owner, name string, err error) {
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return "", "", fmt.Errorf("malformed repo full_name %q", s)
 	}
+
 	return parts[0], parts[1], nil
 }

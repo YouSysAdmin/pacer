@@ -25,6 +25,7 @@ func TestUserData_ReportsRunStageFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
+
 	for _, want := range []string{
 		`if [ "$RUNNER_EXIT" -ne 0 ]; then`,
 		`--arg stage "run"`,
@@ -34,6 +35,7 @@ func TestUserData_ReportsRunStageFailure(t *testing.T) {
 			t.Fatalf("user-data missing run-failure report %q", want)
 		}
 	}
+
 	// It must still complete afterwards: the instance really did
 	// terminate, and cost finalization hangs off that call.
 	runIdx := strings.Index(got, `RUNNER FAIL stage=run`)
@@ -51,15 +53,18 @@ func TestUserData_NoBareFailFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
+
 	for line := range strings.SplitSeq(got, "\n") {
 		if !strings.Contains(line, "curl ") {
 			continue
 		}
+
 		// IMDS and the runner tarball are not pacer API calls - they
 		// have no error envelope to lose.
 		if strings.Contains(line, "169.254.169.254") || strings.Contains(line, "-fsSL") {
 			continue
 		}
+
 		if strings.Contains(line, "$SERVER_URL") && strings.Contains(line, "-f") {
 			t.Errorf("pacer API call still discards the body with -f: %s", strings.TrimSpace(line))
 		}
@@ -75,11 +80,13 @@ func extractShellFunc(t *testing.T, script, name string) string {
 	if start < 0 {
 		t.Fatalf("function %s() not found in rendered user-data", name)
 	}
+
 	rest := script[start:]
 	end := strings.Index(rest, "\n}\n")
 	if end < 0 {
 		t.Fatalf("no closing brace for %s()", name)
 	}
+
 	return rest[:end+3]
 }
 
@@ -91,6 +98,7 @@ func TestUserData_APIPostSurfacesErrorBody(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not available")
 	}
+
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl not available")
 	}
@@ -99,8 +107,10 @@ func TestUserData_APIPostSurfacesErrorBody(t *testing.T) {
 		if r.URL.Path == "/ok" {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"job_id":"j-1"}`))
+
 			return
 		}
+
 		// 424 is what a permanent GitHub refusal looks like, and it
 		// is deliberately outside curl's retry set.
 		w.WriteHeader(http.StatusFailedDependency)
@@ -112,6 +122,7 @@ func TestUserData_APIPostSurfacesErrorBody(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
+
 	fn := extractShellFunc(t, script, "api_post")
 
 	harness := "#!/usr/bin/env bash\nset -uo pipefail\nSERVER_URL=" + srv.URL + "\n" + fn + `
@@ -130,10 +141,12 @@ fi
 	if err := os.WriteFile(path, []byte(harness), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	out, err := exec.Command("bash", path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("run harness: %v\n%s", err, out)
 	}
+
 	got := string(out)
 
 	// The success path returns the body and nothing else, so callers
@@ -141,14 +154,17 @@ fi
 	if !strings.Contains(got, `OK_BODY={"job_id":"j-1"}`) {
 		t.Errorf("2xx body not returned cleanly:\n%s", got)
 	}
+
 	// The failure path is the reason this exists: GitHub's sentence
 	// has to reach the log.
 	if !strings.Contains(got, "Resource not accessible by integration") {
 		t.Errorf("error body was swallowed - the operator would see only a status code:\n%s", got)
 	}
+
 	if !strings.Contains(got, "HTTP 424") {
 		t.Errorf("status code missing from the log line:\n%s", got)
 	}
+
 	if !strings.Contains(got, "RC=1") {
 		t.Errorf("non-2xx must fail the caller so the ERR trap fires:\n%s", got)
 	}

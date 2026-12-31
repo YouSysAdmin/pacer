@@ -40,6 +40,7 @@ func newHarness(t *testing.T) *harness {
 	app.Post("/api/runner/register", h.Register)
 	app.Post("/api/runner/complete", h.Complete)
 	app.Post("/api/runner/error", h.Error)
+
 	return &harness{app: app, rt: rt}
 }
 
@@ -52,6 +53,7 @@ func (h *harness) postJSON(t *testing.T, path string, body any) *http.Response {
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return resp
 }
 
@@ -62,6 +64,7 @@ func seedProjectAndPool(t *testing.T, rt *env.Runtime) {
 	}); err != nil {
 		t.Fatalf("project: %v", err)
 	}
+
 	if err := rt.Store.Pool.Put(t.Context(), &poolmodel.Pool{
 		ID: "po-1", ProjectID: "p-1", Name: "default", IsDefault: true, Priority: 100,
 		AMIID: "ami-test", InstanceTypes: []string{"t3.large"},
@@ -88,12 +91,14 @@ func seedClaimedJob(t *testing.T, rt *env.Runtime, jobID, instanceID string) str
 	if err := rt.Store.Job.Put(t.Context(), j); err != nil {
 		t.Fatalf("job Put: %v", err)
 	}
+
 	if err := rt.Store.Instance.Put(t.Context(), &instancemodel.Instance{
 		ID: instanceID, JobID: jobID, ProjectID: "p-1", PoolID: "po-1",
 		State: instancemodel.StateStarting, LaunchedAt: now,
 	}); err != nil {
 		t.Fatalf("instance Put: %v", err)
 	}
+
 	return tok
 }
 
@@ -227,10 +232,12 @@ func TestRunner_Register_RejectsInstanceMismatch(t *testing.T) {
 	if resp.StatusCode != 401 {
 		t.Fatalf("status: want 401, got %d", resp.StatusCode)
 	}
+
 	j, _ := h.rt.Store.Job.Get(t.Context(), "j-1")
 	if j.Status != jobmodel.StatusClaimed {
 		t.Fatalf("job status: want claimed (untouched), got %q", j.Status)
 	}
+
 	if j.InstanceID != "i-1" {
 		t.Fatalf("job instance_id: want i-1 (untouched), got %q", j.InstanceID)
 	}
@@ -252,6 +259,7 @@ func TestRunner_Complete_RejectedBeforeRegistration(t *testing.T) {
 	if resp.StatusCode != 409 {
 		t.Fatalf("status: want 409, got %d", resp.StatusCode)
 	}
+
 	inst, _ := h.rt.Store.Instance.Get(t.Context(), "i-1")
 	if inst.State != instancemodel.StateStarting {
 		t.Fatalf("instance state: want starting (untouched), got %q", inst.State)
@@ -275,6 +283,7 @@ func TestRunner_Complete_AllowedAfterWebhookRacedAhead(t *testing.T) {
 	if resp.StatusCode != 204 {
 		t.Fatalf("status: want 204, got %d", resp.StatusCode)
 	}
+
 	inst, _ := h.rt.Store.Instance.Get(t.Context(), "i-1")
 	if inst.State != instancemodel.StateTerminated {
 		t.Fatalf("instance state: want terminated, got %q", inst.State)
@@ -322,10 +331,12 @@ func TestRunner_Error_DoesNotRegressTerminalJob(t *testing.T) {
 		if resp.StatusCode != 409 {
 			t.Fatalf("%s: status: want 409, got %d", status, resp.StatusCode)
 		}
+
 		j, _ := h.rt.Store.Job.Get(t.Context(), jobID)
 		if j.Status != status {
 			t.Fatalf("%s: job regressed to %q", status, j.Status)
 		}
+
 		if j.FailureLog != "" {
 			t.Fatalf("%s: failure log attached to terminal job", status)
 		}
@@ -348,12 +359,14 @@ func TestRunner_Error_AllowedWhileRunning(t *testing.T) {
 	if resp.StatusCode != 204 {
 		t.Fatalf("status: want 204, got %d", resp.StatusCode)
 	}
+
 	// Accepted, and the log is kept. The status belongs to the
 	// workflow_job webhook while GitHub is still tracking the job.
 	j, _ := h.rt.Store.Job.Get(t.Context(), "j-1")
 	if j.Status != jobmodel.StatusRunning {
 		t.Fatalf("job status: want running, got %q", j.Status)
 	}
+
 	if !strings.Contains(j.FailureLog, "runner crashed mid-job") {
 		t.Fatalf("log not attached: %q", j.FailureLog)
 	}
@@ -380,9 +393,11 @@ func TestRunner_Error_MarksFailedAndStoresLog(t *testing.T) {
 	if got == nil || got.Status != jobmodel.StatusFailed {
 		t.Fatalf("job status: want failed, got %v", got)
 	}
+
 	if got.FailureStage != "runner-download" {
 		t.Fatalf("failure_stage: %q", got.FailureStage)
 	}
+
 	if got.FailureLog == "" {
 		t.Fatal("failure_log should be captured")
 	}
@@ -409,9 +424,11 @@ func TestRunner_Error_TruncatesOversizedLog(t *testing.T) {
 	if got == nil {
 		t.Fatal("job missing")
 	}
+
 	if !strings.Contains(got.FailureLog, "...[truncated]...") {
 		t.Fatalf("expected truncation marker, got log of len %d", len(got.FailureLog))
 	}
+
 	// Cap is 64 KiB plus the short prefix. Allow generous slack.
 	if len(got.FailureLog) > 64*1024+64 {
 		t.Fatalf("log not truncated: %d bytes", len(got.FailureLog))
@@ -423,6 +440,7 @@ func TestSplitRepoFullName(t *testing.T) {
 	if err != nil || owner != "octocat" || name != "hello-world" {
 		t.Fatalf("good: %q %q %v", owner, name, err)
 	}
+
 	// "a/b/c" is accepted today (SplitN with N=2 stops at the first slash).
 	// It's not a real GH full_name but the helper isn't responsible for that.
 	for _, bad := range []string{"", "no-slash", "/leading", "trailing/", "/"} {

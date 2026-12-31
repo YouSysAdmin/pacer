@@ -55,20 +55,25 @@ func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 	if r.gh == nil {
 		return
 	}
+
 	jobs, err := r.Runtime.Store.Job.ListOrphaned(ctx, now.Add(-orphanGrace), orphanBatch)
 	if err != nil {
 		slog.Error("reaper: list orphaned jobs failed", "err", err)
+
 		return
 	}
+
 	if len(jobs) == 0 {
 		return
 	}
+
 	fetchCtx, cancel := context.WithTimeout(ctx, orphanFetchBudget)
 	defer cancel()
 	for _, j := range jobs {
 		if fetchCtx.Err() != nil {
 			return
 		}
+
 		err := r.recoverOrphan(ctx, fetchCtx, j, now)
 		switch {
 		case errors.Is(err, jobstore.ErrStatusConflict):
@@ -84,13 +89,16 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 	if err != nil {
 		return err
 	}
+
 	raw, err := r.gh.WorkflowJob(fetchCtx, j.InstallationID, owner, name, j.GHJobID)
 	if err != nil {
 		if apiErr, ok := errors.AsType[*ghapp.APIError](err); ok && apiErr.StatusCode == http.StatusNotFound {
 			return r.failOrphan(ctx, j, "job no longer exists on GitHub", now)
 		}
+
 		return err
 	}
+
 	var gh struct {
 		Status     string `json:"status"`
 		Conclusion string `json:"conclusion"`
@@ -110,13 +118,16 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 		if finished.IsZero() || finished.After(now) {
 			finished = now
 		}
+
 		if err := r.Runtime.Store.Job.MarkConcluded(ctx, j.ID, gh.Conclusion, finished); err != nil {
 			return err
 		}
+
 		r.auditOrphan(ctx, audit.ActionJobCompleted, j, map[string]any{
 			"conclusion": gh.Conclusion,
 			"source":     "orphan_sweep",
 		})
+
 		return nil
 	case "in_progress":
 		// The webhook naming the runner was lost.
@@ -124,6 +135,7 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 		if !ok || instID == "" {
 			return nil
 		}
+
 		return r.Runtime.Store.Job.BindRunnerInstance(ctx, j.ID, instID)
 	default:
 		return fmt.Errorf("unexpected workflow job status %q", gh.Status)
@@ -138,15 +150,18 @@ func (r *Reaper) requeueOrphan(ctx context.Context, j *jobmodel.Job) error {
 		return r.failOrphan(ctx, j,
 			fmt.Sprintf("no runner took the job after %d attempts", attempts), time.Now().UTC())
 	}
+
 	if err := r.Runtime.Store.Job.RequeueOrphaned(ctx, j.ID, j.InstanceID); err != nil {
 		return err
 	}
+
 	slog.Warn("reaper: instance ended without running its job, requeued",
 		"job_id", j.ID, "instance_id", j.InstanceID, "attempts", attempts)
 	r.auditOrphan(ctx, audit.ActionJobRequeued, j, map[string]any{
 		"instance_id": j.InstanceID,
 		"attempts":    attempts,
 	})
+
 	return nil
 }
 
@@ -154,11 +169,13 @@ func (r *Reaper) failOrphan(ctx context.Context, j *jobmodel.Job, msg string, no
 	if err := r.Runtime.Store.Job.MarkFailed(ctx, j.ID, "orphaned", msg, now); err != nil {
 		return err
 	}
+
 	slog.Warn("reaper: orphaned job failed", "job_id", j.ID, "reason", msg)
 	r.auditOrphan(ctx, audit.ActionJobFailed, j, map[string]any{
 		"stage": "orphaned",
 		"err":   msg,
 	})
+
 	return nil
 }
 

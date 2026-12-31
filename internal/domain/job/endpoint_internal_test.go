@@ -29,6 +29,7 @@ func TestRefreshSteps_DropsThrottleEntryForFinishedJob(t *testing.T) {
 	if _, ok := h.refreshStepsIfRunning(t.Context(), j); ok {
 		t.Fatal("refresh must be skipped for a completed job")
 	}
+
 	if _, still := h.lastRefreshAt.Load(j.ID); still {
 		t.Fatal("throttle entry should be deleted once the job is no longer running")
 	}
@@ -44,6 +45,7 @@ func TestRefreshSteps_ThrottleSkipsFreshEntry(t *testing.T) {
 	if _, ok := h.refreshStepsIfRunning(t.Context(), j); ok {
 		t.Fatal("refresh must be throttled within refreshThrottle window")
 	}
+
 	if _, still := h.lastRefreshAt.Load(j.ID); !still {
 		t.Fatal("throttle entry for a running job must be kept")
 	}

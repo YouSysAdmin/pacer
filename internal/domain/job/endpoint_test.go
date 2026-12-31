@@ -28,6 +28,7 @@ func newApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	h := &job.Handler{Runtime: rt}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Get("/api/jobs/:id", h.Get)
+
 	return app, rt
 }
 
@@ -44,6 +45,7 @@ func TestJobGet_IncludesProjectAndPoolNames(t *testing.T) {
 	if err := rt.Store.Project.Put(ctx, pr); err != nil {
 		t.Fatalf("Project.Put: %v", err)
 	}
+
 	po := &poolmodel.Pool{
 		ID:                   "pool-uuid",
 		ProjectID:            pr.ID,
@@ -65,6 +67,7 @@ func TestJobGet_IncludesProjectAndPoolNames(t *testing.T) {
 	if err := rt.Store.Pool.Put(ctx, po); err != nil {
 		t.Fatalf("Pool.Put: %v", err)
 	}
+
 	j := &jobmodel.Job{
 		ID:             "job-1",
 		GHJobID:        42,
@@ -86,6 +89,7 @@ func TestJobGet_IncludesProjectAndPoolNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
@@ -99,15 +103,19 @@ func TestJobGet_IncludesProjectAndPoolNames(t *testing.T) {
 	if _, err := buf.ReadFrom(resp.Body); err != nil {
 		t.Fatalf("read body: %v", err)
 	}
+
 	if err := json.Unmarshal(buf.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v (body=%s)", err, buf.String())
 	}
+
 	if body.Job == nil || body.Job.ID != j.ID {
 		t.Fatalf("job not echoed: %+v", body.Job)
 	}
+
 	if got, want := body.ProjectName, "alpha"; got != want {
 		t.Errorf("project_name: want %q, got %q", want, got)
 	}
+
 	if got, want := body.PoolName, "linux-large"; got != want {
 		t.Errorf("pool_name: want %q, got %q", want, got)
 	}
@@ -146,6 +154,7 @@ func TestJobGet_EmptyPoolIDLeavesNameBlank(t *testing.T) {
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
@@ -158,12 +167,15 @@ func TestJobGet_EmptyPoolIDLeavesNameBlank(t *testing.T) {
 	if _, err := buf.ReadFrom(resp.Body); err != nil {
 		t.Fatalf("read body: %v", err)
 	}
+
 	if err := json.Unmarshal(buf.Bytes(), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
+
 	if body.ProjectName != "alpha" {
 		t.Errorf("project_name: want alpha, got %q", body.ProjectName)
 	}
+
 	if body.PoolName != "" {
 		t.Errorf("pool_name: want empty, got %q", body.PoolName)
 	}
@@ -179,11 +191,13 @@ func TestJobList_FiltersByProjectPoolRepo(t *testing.T) {
 		if err := rt.Store.Project.Put(ctx, &projectmodel.Project{ID: id, Name: id, Scope: "repo", Tags: map[string]string{}}); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := rt.Store.Pool.Put(ctx, &poolmodel.Pool{ID: "po-" + id, ProjectID: id, Name: "default", IsDefault: true,
 			AMIID: "ami-1", InstanceTypes: []string{"t3.small"}, SubnetIDs: []string{"s-1"}, MaxRuntimeMinutes: 60, MaxConcurrentRunners: 5}); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	put := func(id, proj, repo string) {
 		if err := rt.Store.Job.Put(ctx, &jobmodel.Job{ID: id, GHJobID: int64(len(id)) + time.Now().UnixNano(), GHRunID: 1, InstallationID: 1,
 			RepoFullName: repo, ProjectID: proj, PoolID: "po-" + proj, Status: jobmodel.StatusQueued, Payload: []byte("{}")}); err != nil {
@@ -199,24 +213,30 @@ func TestJobList_FiltersByProjectPoolRepo(t *testing.T) {
 		if err != nil || resp.StatusCode != 200 {
 			t.Fatalf("%s: %v %d", q, err, resp.StatusCode)
 		}
+
 		var out struct {
 			Total int `json:"total"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&out)
+
 		return out.Total
 	}
 	if got := count(""); got != 3 {
 		t.Fatalf("no filter: %d", got)
 	}
+
 	if got := count("?project_id=p1"); got != 2 {
 		t.Fatalf("project filter: %d", got)
 	}
+
 	if got := count("?pool_id=po-p2"); got != 1 {
 		t.Fatalf("pool filter: %d", got)
 	}
+
 	if got := count("?repo=o/a"); got != 2 {
 		t.Fatalf("repo filter: %d", got)
 	}
+
 	if got := count("?repo=o/a&project_id=p2"); got != 1 {
 		t.Fatalf("combined filter: %d", got)
 	}

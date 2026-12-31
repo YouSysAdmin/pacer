@@ -24,6 +24,7 @@ func newTestStore(t *testing.T) (*Store, *sql.DB) {
 		"proj-1", "proj-1", "repo"); err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
+
 	return NewStore(db), db
 }
 
@@ -35,9 +36,10 @@ func seedInstance(t *testing.T, s *Store, db *sql.DB, id string) {
 	if _, err := db.Exec(
 		`INSERT INTO jobs (id, project_id, status, payload, repo_full_name, gh_job_id, gh_run_id, installation_id, queued_at, sender_login)
 		 VALUES (?, ?, 'claimed', '{}', 'owner/repo', ?, ?, 1, CURRENT_TIMESTAMP, 'tester')`,
-		"job-"+id, "proj-1", int64(rowSeq()), int64(rowSeq())); err != nil {
+		"job-"+id, "proj-1", rowSeq(), rowSeq()); err != nil {
 		t.Fatalf("seed job: %v", err)
 	}
+
 	now := time.Now().UTC()
 	err := s.Put(t.Context(), &instancemodel.Instance{
 		ID:         id,
@@ -57,6 +59,7 @@ var rowSeqCounter int64
 
 func rowSeq() int64 {
 	rowSeqCounter++
+
 	return rowSeqCounter
 }
 
@@ -75,6 +78,7 @@ func TestTouch_BumpsLastSeenAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get before: %v", err)
 	}
+
 	if before.LastSeenAt != nil {
 		t.Fatalf("seed should leave LastSeenAt nil, got %v", *before.LastSeenAt)
 	}
@@ -88,17 +92,21 @@ func TestTouch_BumpsLastSeenAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get after: %v", err)
 	}
+
 	if after.LastSeenAt == nil {
 		t.Fatal("LastSeenAt nil after Touch")
 	}
+
 	if dur := time.Since(*after.LastSeenAt); dur < 0 || dur > time.Minute {
 		t.Errorf("LastSeenAt drift: %v ago (round-trip should be < 1s)", dur)
 	}
+
 	// Critically: Touch must NOT change state or terminated_at - it's
 	// a heartbeat, not a state transition.
 	if after.State != instancemodel.StateRunning {
 		t.Errorf("Touch changed state: was %q, now %q", instancemodel.StateRunning, after.State)
 	}
+
 	if after.TerminatedAt != nil {
 		t.Errorf("Touch set TerminatedAt: %v", *after.TerminatedAt)
 	}
@@ -116,11 +124,13 @@ func TestTouch_Batch(t *testing.T) {
 	if err := s.Touch(ctx, []string{"i-1", "i-2", "i-3"}, now); err != nil {
 		t.Fatalf("Touch batch: %v", err)
 	}
+
 	for _, id := range []string{"i-1", "i-2", "i-3"} {
 		got, err := s.Get(ctx, id)
 		if err != nil {
 			t.Fatalf("Get %s: %v", id, err)
 		}
+
 		if got.LastSeenAt == nil {
 			t.Errorf("%s: LastSeenAt still nil after batch Touch", id)
 		}
@@ -136,6 +146,7 @@ func TestTouch_EmptyIDs_NoOp(t *testing.T) {
 	if err := s.Touch(t.Context(), nil, time.Now()); err != nil {
 		t.Fatalf("Touch with empty ids: %v", err)
 	}
+
 	if err := s.Touch(t.Context(), []string{}, time.Now()); err != nil {
 		t.Fatalf("Touch with empty slice: %v", err)
 	}

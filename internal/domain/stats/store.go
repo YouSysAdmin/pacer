@@ -37,7 +37,7 @@ const runnerMinutes = `COALESCE(MAX(0,
 // Rows with no instance row (spawn-failed jobs) contribute zero minutes.
 //
 // projectID narrows the whole query to one project (the console's
-// scope selector); empty means every project. It applies to the
+// scope selector). Empty means every project. It applies to the
 // TOTALS as well as the buckets, which is the point - a scoped page
 // showing a global total would read as that project's spend.
 //
@@ -80,7 +80,8 @@ func (s *Store) Rollup(ctx context.Context, by statsmodel.GroupBy, from, to time
 	if err != nil {
 		return statsmodel.Totals{}, nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 
 	var (
 		totals  statsmodel.Totals
@@ -91,12 +92,14 @@ func (s *Store) Rollup(ctx context.Context, by statsmodel.GroupBy, from, to time
 		if err := rows.Scan(&b.Key, &b.Name, &b.Jobs, &b.RunnerMinutes, &b.EstCostUSD, &b.JobsWithoutCost); err != nil {
 			return statsmodel.Totals{}, nil, err
 		}
+
 		buckets = append(buckets, b)
 		totals.Jobs += b.Jobs
 		totals.RunnerMinutes += b.RunnerMinutes
 		totals.EstCostUSD += b.EstCostUSD
 		totals.JobsWithoutCost += b.JobsWithoutCost
 	}
+
 	return totals, buckets, rows.Err()
 }
 
@@ -124,7 +127,7 @@ func groupExpr(by statsmodel.GroupBy) (keyCol, nameJoin string, err error) {
 }
 
 // TopUsers ranks senders by terminal-state job count in [from, to),
-// limit-clamped at the call site. projectID narrows to one project;
+// limit-clamped at the call site. projectID narrows to one project,
 // empty means every project. Rows where sender_login = "" are
 // excluded (jobs predating the column, or webhook payloads with no
 // sender block). They would all collapse into a single misleading
@@ -157,7 +160,8 @@ func (s *Store) TopUsers(ctx context.Context, from, to time.Time, limit int, pro
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 
 	var out []statsmodel.UserBucket
 	for rows.Next() {
@@ -165,8 +169,10 @@ func (s *Store) TopUsers(ctx context.Context, from, to time.Time, limit int, pro
 		if err := rows.Scan(&b.Login, &b.Jobs, &b.RunnerMinutes, &b.EstCostUSD); err != nil {
 			return nil, err
 		}
+
 		out = append(out, b)
 	}
+
 	return out, rows.Err()
 }
 
@@ -183,6 +189,7 @@ func projectScope(projectID string, from, to time.Time) (string, []any) {
 	if projectID == "" {
 		return "", args
 	}
+
 	return "\n          AND j.project_id = ?", append(args, projectID)
 }
 
@@ -197,6 +204,7 @@ func nameCol(by statsmodel.GroupBy) string {
 	case statsmodel.ByRepo:
 		return "j.repo_full_name"
 	}
+
 	return "j.id" // unreachable, groupExpr would have rejected
 }
 
@@ -218,6 +226,7 @@ func (s *Store) Queue(ctx context.Context, now time.Time, projectID string) (sta
 		q += "\n          AND project_id = ?"
 		args = append(args, projectID)
 	}
+
 	q += "\n        ORDER BY queued_at ASC LIMIT 1"
 
 	var (
@@ -228,10 +237,13 @@ func (s *Store) Queue(ctx context.Context, now time.Time, projectID string) (sta
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
+
 	if err != nil {
 		return out, err
 	}
+
 	j.WaitSeconds = max(0, int64(now.Sub(j.QueuedAt).Seconds()))
 	out.Oldest = &j
+
 	return out, nil
 }

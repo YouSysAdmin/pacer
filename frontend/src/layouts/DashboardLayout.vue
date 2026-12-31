@@ -36,7 +36,7 @@ async function pollHealth() {
 
 onMounted(() => {
   void authStore.loadMe()
-  // The project list feeds the scope switcher's labels; the scope
+  // The project list feeds the scope switcher's labels. The scope
   // itself is already restored from storage, so pages can filter
   // before this resolves.
   void scopeStore.load()

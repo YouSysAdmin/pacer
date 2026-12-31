@@ -23,13 +23,21 @@ import (
 	"github.com/yousysadmin/pacer/internal/database/sqlite/migrations"
 )
 
-var gooseOnce sync.Once
+// setupGoose runs once per process because the goose setters mutate
+// package globals and would race under t.Parallel.
+var setupGoose = sync.OnceValue(func() error {
+	goose.SetBaseFS(migrations.FS)
+	goose.SetLogger(goose.NopLogger())
+
+	return goose.SetDialect("sqlite3")
+})
 
 // OpenTestDB returns a migrated SQLite *sql.DB and registers cleanup
 // to close it at test end. Each call gets its own database file in
 // the test's TempDir, so tests are cheap to create and isolated.
 func OpenTestDB(t *testing.T) *sql.DB {
 	t.Helper()
+
 	return OpenTestDBAt(t, filepath.Join(t.TempDir(), "test.db"))
 }
 
@@ -43,29 +51,25 @@ func OpenTestDBAt(t *testing.T, path string) *sql.DB {
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
+
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		t.Fatalf("ping sqlite: %v", err)
 	}
+
 	db.SetMaxOpenConns(1)
 
-	// goose setters mutate package globals, so run them once per
-	// process to stay race-free under t.Parallel.
-	var gooseErr error
-	gooseOnce.Do(func() {
-		goose.SetBaseFS(migrations.FS)
-		gooseErr = goose.SetDialect("sqlite3")
-		goose.SetLogger(goose.NopLogger())
-	})
-	if gooseErr != nil {
+	if err := setupGoose(); err != nil {
 		_ = db.Close()
-		t.Fatalf("goose set dialect: %v", gooseErr)
+		t.Fatalf("goose set dialect: %v", err)
 	}
+
 	if err := goose.Up(db, "."); err != nil {
 		_ = db.Close()
 		t.Fatalf("goose up: %v", err)
 	}
 
 	t.Cleanup(func() { _ = db.Close() })
+
 	return db
 }

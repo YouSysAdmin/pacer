@@ -28,6 +28,7 @@ func TestPruner_SafeTickSurvivesPanic(t *testing.T) {
 	if !ok {
 		t.Fatal("a recovered panic must be reported on Health")
 	}
+
 	if !strings.HasPrefix(msg, "panic:") {
 		t.Fatalf("Health message: want a panic: prefix, got %q", msg)
 	}

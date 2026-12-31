@@ -84,6 +84,7 @@ func (r *Redeliverer) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			slog.Info("redeliverer stopping")
+
 			return
 		case <-t.C:
 			err := safeTick(r.Runtime, redeliverHealthComponent, func() error {
@@ -92,6 +93,7 @@ func (r *Redeliverer) Run(ctx context.Context) {
 			if err != nil && ctx.Err() == nil {
 				slog.Warn("redeliverer: sweep failed, will retry", "err", err)
 			}
+
 			t.Reset(RedeliverInterval)
 		}
 	}
@@ -103,13 +105,17 @@ func (r *Redeliverer) tick(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
+
 		r.since = since
 	}
+
 	if err := r.scan(ctx, now); err != nil {
 		return err
 	}
+
 	r.since = now
 	r.redeliverDue(ctx, now)
+
 	return r.saveSince(ctx, now)
 }
 
@@ -129,12 +135,14 @@ func (r *Redeliverer) scan(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
+
 		done := false
 		for _, d := range list {
 			if d.DeliveredAt.Before(cutoff) {
 				done = true
 				break
 			}
+
 			switch {
 			case d.Event != "workflow_job":
 			case d.StatusCode >= 200 && d.StatusCode < 300:
@@ -146,26 +154,32 @@ func (r *Redeliverer) scan(ctx context.Context, now time.Time) error {
 				failed[d.GUID] = d
 			}
 		}
+
 		if done || next == "" {
 			break
 		}
+
 		if page == redeliverMaxPages {
 			slog.Warn("redeliverer: too many deliveries, older ones were not checked",
 				"pages", page, "cutoff", cutoff)
 			break
 		}
+
 		cursor = next
 	}
 
 	for guid := range delivered {
 		delete(r.pending, guid)
 	}
+
 	for guid, d := range failed {
 		if delivered[guid] || r.pending[guid] != nil {
 			continue
 		}
+
 		r.pending[guid] = &pendingDelivery{id: d.ID, guid: guid, deliveredAt: d.DeliveredAt, next: now}
 	}
+
 	return nil
 }
 
@@ -179,32 +193,38 @@ func (r *Redeliverer) redeliverDue(ctx context.Context, now time.Time) {
 			delete(r.pending, guid)
 			continue
 		}
+
 		if !p.next.After(now) {
 			due = append(due, p)
 		}
 	}
+
 	slices.SortFunc(due, func(a, b *pendingDelivery) int {
 		return cmp.Or(a.deliveredAt.Compare(b.deliveredAt), cmp.Compare(a.id, b.id))
 	})
 	if len(due) > redeliverBatch {
 		due = due[:redeliverBatch]
 	}
+
 	for _, p := range due {
 		if ctx.Err() != nil {
 			return
 		}
+
 		err := r.gh.RedeliverHook(ctx, p.id)
 		if apiErr, ok := errors.AsType[*ghapp.APIError](err); ok && apiErr.StatusCode == http.StatusNotFound {
 			slog.Warn("redeliverer: delivery no longer on GitHub", "delivery", p.guid)
 			delete(r.pending, p.guid)
 			continue
 		}
+
 		p.attempts++
 		p.next = now.Add(redeliverBackoff(p.attempts))
 		if err != nil {
 			slog.Warn("redeliverer: request failed", "delivery", p.guid, "err", err)
 			continue
 		}
+
 		slog.Info("redeliverer: asked github to redeliver",
 			"delivery", p.guid, "delivered_at", p.deliveredAt, "attempts", p.attempts)
 	}
@@ -221,14 +241,18 @@ func (r *Redeliverer) loadSince(ctx context.Context, now time.Time) (time.Time, 
 	if err != nil {
 		return time.Time{}, fmt.Errorf("load scan position: %w", err)
 	}
+
 	if s == nil {
 		return now.Add(-redeliverFirstLookback), nil
 	}
+
 	t, err := time.Parse(time.RFC3339Nano, s.Value)
 	if err != nil {
 		slog.Warn("redeliverer: bad scan position, starting over", "value", s.Value)
+
 		return now.Add(-redeliverFirstLookback), nil
 	}
+
 	return t, nil
 }
 
@@ -241,9 +265,11 @@ func (r *Redeliverer) saveSince(ctx context.Context, now time.Time) error {
 			since = p.deliveredAt
 		}
 	}
+
 	if err := r.Runtime.Store.Settings.Put(ctx, settingsmodel.KeyWebhookScanSince,
 		since.UTC().Format(time.RFC3339Nano)); err != nil {
 		return fmt.Errorf("save scan position: %w", err)
 	}
+
 	return nil
 }

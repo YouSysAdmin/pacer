@@ -5,7 +5,6 @@
 package settings_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/yousysadmin/pacer/internal/core/env"
@@ -16,18 +15,19 @@ import (
 
 func TestEffectiveAuditDays_UsesYAMLWhenUnset(t *testing.T) {
 	rt := newRT(t, 90, 7)
-	if got := settingsdomain.EffectiveAuditDays(context.Background(), rt); got != 90 {
+	if got := settingsdomain.EffectiveAuditDays(t.Context(), rt); got != 90 {
 		t.Fatalf("unset audit override: want 90, got %d", got)
 	}
 }
 
 func TestEffectiveAuditDays_HonorsValidOverride(t *testing.T) {
 	rt := newRT(t, 90, 7)
-	if err := rt.Store.Settings.Put(context.Background(),
+	if err := rt.Store.Settings.Put(t.Context(),
 		settingsmodel.KeyAuditRetentionDays, "30"); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	if got := settingsdomain.EffectiveAuditDays(context.Background(), rt); got != 30 {
+
+	if got := settingsdomain.EffectiveAuditDays(t.Context(), rt); got != 30 {
 		t.Fatalf("valid override: want 30, got %d", got)
 	}
 }
@@ -40,9 +40,9 @@ func TestEffectiveAuditDays_FallsBackOnGarbage(t *testing.T) {
 	for _, v := range cases {
 		t.Run(v, func(t *testing.T) {
 			rt := newRT(t, 90, 7)
-			_ = rt.Store.Settings.Put(context.Background(),
+			_ = rt.Store.Settings.Put(t.Context(),
 				settingsmodel.KeyAuditRetentionDays, v)
-			if got := settingsdomain.EffectiveAuditDays(context.Background(), rt); got != 90 {
+			if got := settingsdomain.EffectiveAuditDays(t.Context(), rt); got != 90 {
 				t.Errorf("garbage %q: want fallback 90, got %d", v, got)
 			}
 		})
@@ -51,12 +51,13 @@ func TestEffectiveAuditDays_FallsBackOnGarbage(t *testing.T) {
 
 func TestEffectiveWebhookDays(t *testing.T) {
 	rt := newRT(t, 90, 7)
-	if got := settingsdomain.EffectiveWebhookDays(context.Background(), rt); got != 7 {
+	if got := settingsdomain.EffectiveWebhookDays(t.Context(), rt); got != 7 {
 		t.Fatalf("default: want 7, got %d", got)
 	}
-	_ = rt.Store.Settings.Put(context.Background(),
+
+	_ = rt.Store.Settings.Put(t.Context(),
 		settingsmodel.KeyWebhookRetentionDays, "14")
-	if got := settingsdomain.EffectiveWebhookDays(context.Background(), rt); got != 14 {
+	if got := settingsdomain.EffectiveWebhookDays(t.Context(), rt); got != 14 {
 		t.Fatalf("override: want 14, got %d", got)
 	}
 }
@@ -66,5 +67,6 @@ func newRT(t *testing.T, auditDays, webhookDays int) *env.Runtime {
 		AuditDays:   auditDays,
 		WebhookDays: webhookDays,
 	}}
+
 	return runtimeutil.NewRuntime(t, cfg)
 }

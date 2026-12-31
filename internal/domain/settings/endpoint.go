@@ -59,9 +59,11 @@ func (h *Handler) GetBootstrapToken(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if s == nil {
 		return response.Success(c, bootstrapTokenStatus{Set: false})
 	}
+
 	return response.Success(c, bootstrapTokenStatus{
 		Set:       true,
 		Masked:    maskToken(s.Value),
@@ -86,9 +88,11 @@ func (h *Handler) RotateBootstrapToken(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, fmt.Errorf("generate token: %w", err))
 	}
+
 	if err := h.Runtime.Store.Settings.Put(ctx, settingsmodel.KeyBootstrapAPIToken, token); err != nil {
 		return response.Internal(c, fmt.Errorf("persist token: %w", err))
 	}
+
 	// Cache on Runtime so the next bootstrap-endpoint hit doesn't
 	// have to round-trip the DB.
 	h.Runtime.BootstrapAPIToken.Store(token)
@@ -120,12 +124,15 @@ func (h *Handler) rematerializeAllPools(ctx context.Context) (int, []string) {
 	pools, err := h.Runtime.Store.Pool.List(ctx)
 	if err != nil {
 		slog.Error("settings: list pools for rematerialize failed", "err", err)
+
 		return 0, nil
 	}
+
 	if h.Runtime.EC2 == nil {
 		// aws.disabled dev mode - no LT to bump.
 		return 0, nil
 	}
+
 	var (
 		done   int
 		failed []string
@@ -138,10 +145,12 @@ func (h *Handler) rematerializeAllPools(ctx context.Context) (int, []string) {
 				"pool", p.Name, "project_id", p.ProjectID)
 			continue
 		}
+
 		runnerVersion := p.RunnerVersion
 		if h.Runtime.RunnerVersion != nil {
 			runnerVersion = h.Runtime.RunnerVersion.Resolve(p.RunnerVersion)
 		}
+
 		bootstrapToken, _ := h.Runtime.BootstrapAPIToken.Load().(string)
 		if err := ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, p, proj.Name, proj.Tags,
 			h.Runtime.Config.Server.PublicURL, runnerVersion, bootstrapToken); err != nil {
@@ -150,14 +159,17 @@ func (h *Handler) rematerializeAllPools(ctx context.Context) (int, []string) {
 				"pool", p.Name, "err", err)
 			continue
 		}
+
 		if err := h.Runtime.Store.Pool.Put(ctx, p); err != nil {
 			failed = append(failed, p.Name)
 			slog.Warn("settings: pool put after rematerialize failed",
 				"pool", p.Name, "err", err)
 			continue
 		}
+
 		done++
 	}
+
 	return done, failed
 }
 
@@ -170,20 +182,26 @@ func EnsureBootstrapToken(ctx context.Context, rt *env.Runtime) error {
 	if err != nil {
 		return fmt.Errorf("get bootstrap api token: %w", err)
 	}
+
 	if existing != nil {
 		rt.BootstrapAPIToken.Store(existing.Value)
+
 		return nil
 	}
+
 	token, err := generateToken()
 	if err != nil {
 		return fmt.Errorf("generate bootstrap api token: %w", err)
 	}
+
 	if err := rt.Store.Settings.Put(ctx, settingsmodel.KeyBootstrapAPIToken, token); err != nil {
 		return fmt.Errorf("persist bootstrap api token: %w", err)
 	}
+
 	rt.BootstrapAPIToken.Store(token)
 	slog.Info("settings: bootstrap API token generated (rotate via Settings -> Rotate in the UI)",
 		"masked", maskToken(token))
+
 	return nil
 }
 
@@ -193,6 +211,7 @@ func generateToken() (string, error) {
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}
+
 	return hex.EncodeToString(buf), nil
 }
 
@@ -203,6 +222,7 @@ func maskToken(t string) string {
 	if len(t) < 4 {
 		return "****"
 	}
+
 	return t[:4] + "..."
 }
 
@@ -249,6 +269,7 @@ func (h *Handler) retentionStatus(ctx context.Context) retentionStatus {
 	auditDays := EffectiveAuditDays(ctx, h.Runtime)
 	webhookDays := EffectiveWebhookDays(ctx, h.Runtime)
 	jobLogDays := EffectiveJobLogDays(ctx, h.Runtime)
+
 	return retentionStatus{
 		AuditDays:         auditDays,
 		WebhookDays:       webhookDays,
@@ -263,7 +284,7 @@ func (h *Handler) retentionStatus(ctx context.Context) retentionStatus {
 }
 
 // putRetentionField validates one optional period and writes it.
-// nil leaves the setting alone; 0 clears the override so the YAML
+// nil leaves the setting alone, 0 clears the override so the YAML
 // default applies again. Written once rather than per field: the
 // three blocks were identical apart from their bounds, and the third
 // copy is where a wrong constant hides.
@@ -271,13 +292,16 @@ func (h *Handler) putRetentionField(ctx context.Context, name, key string, v *in
 	if v == nil {
 		return nil
 	}
+
 	if *v != 0 && (*v < lo || *v > hi) {
 		return fmt.Errorf("%s must be 0 (use default) or %d..%d, got %d", name, lo, hi, *v)
 	}
+
 	val := ""
 	if *v != 0 {
 		val = strconv.Itoa(*v)
 	}
+
 	return h.Runtime.Store.Settings.Put(ctx, key, val)
 }
 
@@ -291,8 +315,10 @@ func (h *Handler) PutRetention(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[retentionInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
+
 	if in.AuditDays == nil && in.WebhookDays == nil && in.JobLogDays == nil {
 		return response.BadRequest(c, "at least one of audit_days / webhook_days / job_log_days required")
 	}
@@ -315,11 +341,13 @@ func (h *Handler) PutRetention(c *fiber.Ctx) error {
 		if f.val == nil {
 			continue
 		}
+
 		if *f.val != 0 && (*f.val < f.lo || *f.val > f.hi) {
 			return response.BadRequest(c, fmt.Sprintf(
 				"%s must be 0 (use default) or %d..%d, got %d", f.name, f.lo, f.hi, *f.val))
 		}
 	}
+
 	for _, f := range fields {
 		if err := h.putRetentionField(ctx, f.name, f.key, f.val, f.lo, f.hi); err != nil {
 			return response.Internal(c, err)
@@ -333,5 +361,6 @@ func (h *Handler) PutRetention(c *fiber.Ctx) error {
 			"webhook_days": st.WebhookDays,
 			"job_log_days": st.JobLogDays,
 		}))
+
 	return response.Success(c, st)
 }

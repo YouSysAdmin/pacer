@@ -48,6 +48,7 @@ func Mint(jobID string, key []byte, ttl time.Duration) (token, hash string) {
 
 	h := sha256.Sum256([]byte(token))
 	hash = hex.EncodeToString(h[:])
+
 	return token, hash
 }
 
@@ -64,6 +65,7 @@ func Verify(token string, key []byte) (jobID string, ok bool) {
 	if len(parts) != 3 {
 		return "", false
 	}
+
 	expUnix, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
 		return "", false
@@ -80,6 +82,7 @@ func Verify(token string, key []byte) (jobID string, ok bool) {
 	if !sigOK || !notExpired {
 		return "", false
 	}
+
 	return parts[0], true
 }
 
@@ -87,5 +90,6 @@ func Verify(token string, key []byte) (jobID string, ok bool) {
 // returns as its second value.
 func Hash(token string) string {
 	h := sha256.Sum256([]byte(token))
+
 	return hex.EncodeToString(h[:])
 }

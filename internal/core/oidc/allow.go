@@ -35,9 +35,11 @@ func (p *Provider) Admit(c *Claims) error {
 		if email == "" {
 			return fmt.Errorf("allowed_emails set but id_token has no email claim")
 		}
+
 		if !contains(cfg.AllowedEmails, email) {
 			return fmt.Errorf("email %q not on allowed_emails list", email)
 		}
+
 		// explicit-email match short-circuits other checks (operator
 		// listed this exact address, so admit regardless of domain/group).
 		return nil
@@ -47,10 +49,12 @@ func (p *Provider) Admit(c *Claims) error {
 		if email == "" {
 			return fmt.Errorf("allowed_domains set but id_token has no email claim")
 		}
+
 		_, domain, found := strings.CutLast(email, "@")
 		if !found || domain == "" {
 			return fmt.Errorf("malformed email %q", email)
 		}
+
 		if !contains(cfg.AllowedDomains, domain) {
 			return fmt.Errorf("domain %q not on allowed_domains list", domain)
 		}
@@ -61,6 +65,7 @@ func (p *Provider) Admit(c *Claims) error {
 		if len(groups) == 0 {
 			return fmt.Errorf("allowed_groups set but claim %q is empty/missing on id_token", cfg.GroupsClaim)
 		}
+
 		// Case-insensitive match: AllowedGroups are pre-lowered by
 		// config.Validate(). Lower the IdP-supplied claim values here
 		// rather than mutating cfg or pre-walking. Most IdPs
@@ -73,6 +78,7 @@ func (p *Provider) Admit(c *Claims) error {
 				break
 			}
 		}
+
 		if !matched {
 			return fmt.Errorf("none of user's groups %v overlap allowed_groups", groups)
 		}
@@ -92,10 +98,12 @@ func extractGroups(raw map[string]any, claim string) []string {
 	if claim == "" {
 		return nil
 	}
+
 	v, ok := raw[claim]
 	if !ok || v == nil {
 		return nil
 	}
+
 	switch t := v.(type) {
 	case []string:
 		return t
@@ -108,7 +116,9 @@ func extractGroups(raw map[string]any, claim string) []string {
 				out = append(out, s)
 			}
 		}
+
 		return out
 	}
+
 	return nil
 }

@@ -143,7 +143,7 @@ echo "instance_id=$INSTANCE_ID type=$INSTANCE_TYPE az=$AZ"
 # ---------------------------------------------------------------- bootstrap
 # Fetch the per-job HMAC callback token from pacer. The bootstrap API
 # token (operator-managed, rotatable via Settings UI) authenticates
-# the request; pacer matches our instance_id against jobs.instance_id
+# the request. Pacer matches our instance_id against jobs.instance_id
 # (status=claimed, claimed_at within TTL, bootstrap_token still present)
 # and returns the per-job token. Single-use server-side: a second call
 # returns 410.
@@ -185,7 +185,7 @@ INSTALLED=""
 echo "runner installed='$INSTALLED' target='$RUNNER_VERSION' arch=$RUNNER_ARCH"
 
 if [ -z "$RUNNER_VERSION" ]; then
-    echo "no target runner version provided; skipping sync (using AMI default)"
+    echo "no target runner version provided, skipping sync (using AMI default)"
 elif [ "$INSTALLED" != "$RUNNER_VERSION" ]; then
     echo "downloading actions-runner $RUNNER_VERSION ($RUNNER_ARCH)"
     TARBALL="actions-runner-linux-${RUNNER_ARCH}-${RUNNER_VERSION}.tar.gz"
@@ -211,7 +211,7 @@ fi
 # is permanent. Retrying just burns ~72s of compute before the trap
 # fires. --retry-connrefused covers the "server restarted mid-deploy"
 # case (which is what the retry budget is actually for) without
-# extending into 4xx territory; default --retry already handles 5xx
+# extending into 4xx territory. Default --retry already handles 5xx
 # + 408 + 429.
 STAGE="register"
 echo "POST /api/runner/register"
@@ -327,5 +327,6 @@ func renderUserData(p *pool.Pool, serverURL, runnerVersion, bootstrapAPIToken st
 	}); err != nil {
 		return "", fmt.Errorf("render user-data: %w", err)
 	}
+
 	return buf.String(), nil
 }

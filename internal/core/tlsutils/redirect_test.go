@@ -18,6 +18,7 @@ func TestRedirectToHTTPS_AllowlistedHostKept(t *testing.T) {
 	if rec.Code != http.StatusPermanentRedirect {
 		t.Fatalf("code %d", rec.Code)
 	}
+
 	if loc := rec.Header().Get("Location"); loc != "https://pacer.example.com/api/x?a=1" {
 		t.Fatalf("location %q", loc)
 	}

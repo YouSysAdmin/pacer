@@ -5,7 +5,6 @@
 package webhook
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,7 @@ func TestDeleteOlderThan_MixedTimestampFormats(t *testing.T) {
 	rt := runtimeutil.NewRuntime(t, &env.Config{})
 	db := rt.DB.DB()
 	store := NewStore(db)
-	ctx := context.Background()
+	ctx := t.Context()
 	now := time.Now().UTC()
 
 	exec := func(query string, args ...any) {
@@ -54,9 +53,11 @@ func TestDeleteOlderThan_MixedTimestampFormats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeleteOlderThan: %v", err)
 	}
+
 	if n != 2 {
 		t.Fatalf("deleted rows: want 2, got %d", n)
 	}
+
 	for _, tc := range []struct {
 		id   string
 		want bool
@@ -71,6 +72,7 @@ func TestDeleteOlderThan_MixedTimestampFormats(t *testing.T) {
 			`SELECT COUNT(*) FROM webhook_deliveries WHERE id = ?`, tc.id).Scan(&count); err != nil {
 			t.Fatalf("count %s: %v", tc.id, err)
 		}
+
 		if got := count == 1; got != tc.want {
 			t.Fatalf("row %s: survived=%v, want %v", tc.id, got, tc.want)
 		}
@@ -81,13 +83,14 @@ func TestDeleteOlderThan_MixedTimestampFormats(t *testing.T) {
 // relying on DEFAULT CURRENT_TIMESTAMP - one write path, one format.
 func TestPersistDelivery_StampsUTCReceivedAt(t *testing.T) {
 	rt := runtimeutil.NewRuntime(t, &env.Config{})
-	ctx := context.Background()
+	ctx := t.Context()
 
 	before := time.Now().UTC().Add(-2 * time.Second)
 	inserted, err := persistDelivery(ctx, rt, "del-fmt", "ping", []byte("{}"))
 	if err != nil {
 		t.Fatalf("persistDelivery: %v", err)
 	}
+
 	if !inserted {
 		t.Fatal("first insert should report inserted=true")
 	}
@@ -101,9 +104,11 @@ func TestPersistDelivery_StampsUTCReceivedAt(t *testing.T) {
 		`SELECT received_at || '', received_at FROM webhook_deliveries WHERE id = ?`, "del-fmt").Scan(&raw, &ts); err != nil {
 		t.Fatalf("select received_at: %v", err)
 	}
+
 	if !strings.HasSuffix(raw, "+0000 UTC") {
 		t.Fatalf("received_at %q is not the driver's UTC text format", raw)
 	}
+
 	if ts.Before(before) || ts.After(time.Now().UTC().Add(2*time.Second)) {
 		t.Fatalf("received_at %v not within the insert window", ts)
 	}

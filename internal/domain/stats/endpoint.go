@@ -23,17 +23,19 @@ type Handler struct {
 // One row per UTC calendar day with terminal-status job counts -
 // powers the Overview page's success/failed bar chart. Window
 // defaults match Get (last 30 days when params are omitted).
-// project_id is the console's scope selector; omitted means every
+// project_id is the console's scope selector, omitted means every
 // project.
 func (h *Handler) Timeseries(c *fiber.Ctx) error {
 	from, to, err := parseWindow(c.Query("from"), c.Query("to"))
 	if err != nil {
 		return response.BadRequest(c, err.Error())
 	}
+
 	days, err := h.Runtime.Store.Job.StatusTimeseries(c.UserContext(), from, to, c.Query("project_id"))
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, statsmodel.TimeseriesResponse{
 		Window: statsmodel.Window{From: from, To: to},
 		Days:   days,
@@ -44,25 +46,29 @@ func (h *Handler) Timeseries(c *fiber.Ctx) error {
 // Ranks GitHub senders by terminal-state job count in the requested
 // window. Powers the stats page's top-N user panel. Limit defaults
 // to 10 and is capped at 100. project_id is the console's scope
-// selector; omitted means every project.
+// selector, omitted means every project.
 func (h *Handler) TopUsers(c *fiber.Ctx) error {
 	from, to, err := parseWindow(c.Query("from"), c.Query("to"))
 	if err != nil {
 		return response.BadRequest(c, err.Error())
 	}
+
 	limit := 10
 	if v := c.Query("limit"); v != "" {
 		if n, err2 := strconv.Atoi(v); err2 == nil && n > 0 {
 			if n > 100 {
 				n = 100
 			}
+
 			limit = n
 		}
 	}
+
 	users, err := h.Runtime.Store.Stats.TopUsers(c.UserContext(), from, to, limit, c.Query("project_id"))
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, statsmodel.TopUsersResponse{
 		Window: statsmodel.Window{From: from, To: to},
 		Limit:  limit,
@@ -77,6 +83,7 @@ func (h *Handler) Queue(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, q)
 }
 
@@ -109,6 +116,7 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, statsmodel.Response{
 		Window:  statsmodel.Window{From: from, To: to},
 		GroupBy: by,
@@ -131,18 +139,23 @@ func parseWindow(fromS, toS string) (time.Time, time.Time, error) {
 		if err != nil {
 			return time.Time{}, time.Time{}, err
 		}
+
 		from = t
 	}
+
 	if toS != "" {
 		t, err := parseTime(toS)
 		if err != nil {
 			return time.Time{}, time.Time{}, err
 		}
+
 		to = t
 	}
+
 	if !to.After(from) {
 		return time.Time{}, time.Time{}, errMsg("to must be after from")
 	}
+
 	return from, to, nil
 }
 
@@ -150,9 +163,11 @@ func parseTime(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UTC(), nil
 	}
+
 	if t, err := time.Parse("2006-01-02", s); err == nil {
 		return t.UTC(), nil
 	}
+
 	return time.Time{}, errMsg("invalid time " + s + " (expected RFC3339 or YYYY-MM-DD)")
 }
 

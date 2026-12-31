@@ -46,6 +46,7 @@ func (s *Store) Put(ctx context.Context, p *poolmodel.Pool) error {
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now()
 	}
+
 	p.CreatedAt = p.CreatedAt.UTC()
 	p.UpdatedAt = time.Now().UTC()
 
@@ -115,6 +116,7 @@ func (s *Store) Put(ctx context.Context, p *poolmodel.Pool) error {
 		dbutil.NullStr(p.LaunchTemplateID), ltVer, dbutil.BoolInt(p.Disabled),
 		p.CreatedAt, p.UpdatedAt,
 	)
+
 	return err
 }
 
@@ -129,16 +131,20 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET pool_id = NULL WHERE pool_id = ?`, id); err != nil {
 		return err
 	}
+
 	if _, err := tx.ExecContext(ctx, `UPDATE instances SET pool_id = NULL WHERE pool_id = ?`, id); err != nil {
 		return err
 	}
+
 	if _, err := tx.ExecContext(ctx, `DELETE FROM pools WHERE id = ?`, id); err != nil {
 		return err
 	}
+
 	return tx.Commit()
 }
 
@@ -157,6 +163,7 @@ func (s *Store) ConcurrentRunnerCount(ctx context.Context, poolID string) (int, 
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM jobs WHERE pool_id = ? AND status IN ('claimed','starting','running')`,
 		poolID).Scan(&n)
+
 	return n, err
 }
 
@@ -169,6 +176,7 @@ func (s *Store) ActiveJobCount(ctx context.Context, poolID string) (int, error) 
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM jobs WHERE pool_id = ? AND status IN ('queued','claimed','starting','running')`,
 		poolID).Scan(&n)
+
 	return n, err
 }
 
@@ -178,6 +186,7 @@ func (s *Store) scanOne(ctx context.Context, where string, args ...any) (*poolmo
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return p, err
 }
 
@@ -186,22 +195,27 @@ func (s *Store) queryMany(ctx context.Context, where, order string, args ...any)
 	if where != "" {
 		q += " " + where
 	}
+
 	if order != "" {
 		q += " " + order
 	}
+
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 	var out []*poolmodel.Pool
 	for rows.Next() {
 		p, err := scanPool(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, p)
 	}
+
 	return out, rows.Err()
 }
 
@@ -219,6 +233,7 @@ func scanPool(r interface{ Scan(...any) error }) (*poolmodel.Pool, error) {
 		&ltID, &ltVer, &disabled, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, err
 	}
+
 	p.SpawnMethod = spawnMethod
 	p.AllocationStrategy = allocStrategy
 	p.RunnerVersion = runnerVersion
@@ -235,5 +250,6 @@ func scanPool(r interface{ Scan(...any) error }) (*poolmodel.Pool, error) {
 	p.Spot = spot != 0
 	p.SpotFallback = spotFallback != 0
 	p.Disabled = disabled != 0
+
 	return &p, nil
 }

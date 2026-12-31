@@ -33,30 +33,36 @@ func (c *Client) HookDeliveries(ctx context.Context, cursor string) ([]HookDeliv
 	if cursor != "" {
 		q.Set("cursor", cursor)
 	}
-	resp, body, err := c.appRequest(ctx, http.MethodGet, "/app/hook/deliveries?"+q.Encode())
+
+	resp, body, err := c.appRequest(ctx, http.MethodGet, "/app/hook/deliveries?"+q.Encode()) //nolint:bodyclose // appRequest reads and closes the body
 	if err != nil {
 		return nil, "", fmt.Errorf("list hook deliveries: %w", err)
 	}
+
 	if resp.StatusCode != http.StatusOK {
 		return nil, "", newAPIError("list hook deliveries", resp.StatusCode, resp.Status, body)
 	}
+
 	var out []HookDelivery
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, "", fmt.Errorf("decode hook deliveries: %w", err)
 	}
+
 	return out, nextCursor(resp.Header.Get("Link")), nil
 }
 
 // RedeliverHook asks GitHub to send a delivery again. GitHub accepts
 // the request and delivers asynchronously.
 func (c *Client) RedeliverHook(ctx context.Context, id int64) error {
-	resp, body, err := c.appRequest(ctx, http.MethodPost, fmt.Sprintf("/app/hook/deliveries/%d/attempts", id))
+	resp, body, err := c.appRequest(ctx, http.MethodPost, fmt.Sprintf("/app/hook/deliveries/%d/attempts", id)) //nolint:bodyclose // appRequest reads and closes the body
 	if err != nil {
 		return fmt.Errorf("redeliver hook: %w", err)
 	}
+
 	if resp.StatusCode != http.StatusAccepted {
 		return newAPIError("redeliver hook", resp.StatusCode, resp.Status, body)
 	}
+
 	return nil
 }
 
@@ -67,10 +73,12 @@ func (c *Client) appRequest(ctx context.Context, method, path string) (*http.Res
 	if err != nil {
 		return nil, nil, fmt.Errorf("app jwt: %w", err)
 	}
+
 	req, err := http.NewRequestWithContext(ctx, method, apiBase+path, nil)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -78,8 +86,10 @@ func (c *Client) appRequest(ctx context.Context, method, path string) (*http.Res
 	if err != nil {
 		return nil, nil, err
 	}
-	defer resp.Body.Close()
+
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
+
 	return resp, body, err
 }
 
@@ -90,11 +100,14 @@ func nextCursor(link string) string {
 		if !ok || !strings.Contains(params, `rel="next"`) {
 			continue
 		}
+
 		u, err := neturl.Parse(strings.TrimPrefix(strings.TrimSpace(target), "<"))
 		if err != nil {
 			return ""
 		}
+
 		return u.Query().Get("cursor")
 	}
+
 	return ""
 }

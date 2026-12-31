@@ -19,11 +19,13 @@ type fakeRunners struct{ deleted []string }
 
 func (f *fakeRunners) DeleteRunnerRepo(_ context.Context, inst int64, owner, repo string, id int64) error {
 	f.deleted = append(f.deleted, strconv.FormatInt(inst, 10)+":"+owner+"/"+repo+":"+strconv.FormatInt(id, 10))
+
 	return nil
 }
 
 func (f *fakeRunners) DeleteRunnerOrg(_ context.Context, _ int64, org string, id int64) error {
 	f.deleted = append(f.deleted, org+":"+strconv.FormatInt(id, 10))
+
 	return nil
 }
 
@@ -36,6 +38,7 @@ func TestDeadIdleHost_IsDeregistered(t *testing.T) {
 		if err := rt.Store.Job.MarkCompleted(t.Context(), "job-B", time.Now()); err != nil {
 			t.Fatalf("MarkCompleted: %v", err)
 		}
+
 		runners := &fakeRunners{}
 		r := &Reaper{Runtime: rt, runners: runners}
 		inst := mustGetInstance(t, rt, "i-aaa")
@@ -48,6 +51,7 @@ func TestDeadIdleHost_IsDeregistered(t *testing.T) {
 		} else {
 			r.markLost(t.Context(), inst, deadState{StateName: "terminated"})
 		}
+
 		if !slices.Equal(runners.deleted, []string{"1:octocat/hello-world:77"}) {
 			t.Fatalf("reap=%v: deleted %v", reap, runners.deleted)
 		}

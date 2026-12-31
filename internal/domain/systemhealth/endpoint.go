@@ -46,6 +46,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if h.Runtime.Health == nil {
 		return response.Success(c, listResponse{Issues: []health.Issue{}})
 	}
+
 	return response.Success(c, listResponse{Issues: h.Runtime.Health.Snapshot()})
 }
 
@@ -56,6 +57,7 @@ func (h *Handler) Reconcile(c *fiber.Ctx) error {
 	if h.Runtime.Reaper == nil {
 		return response.ServiceUnavailable(c, errReaperUnavailable.Error())
 	}
+
 	checked, err := h.Runtime.Reaper.Tick(c.UserContext())
 	if err != nil {
 		// A panic-recovered tick still wrote Health and kept the
@@ -67,6 +69,7 @@ func (h *Handler) Reconcile(c *fiber.Ctx) error {
 			Issue:   currentReaperIssue(h.Runtime.Health),
 		})
 	}
+
 	return response.Success(c, reconcileResponse{
 		Checked: checked,
 		Issue:   currentReaperIssue(h.Runtime.Health),
@@ -77,12 +80,15 @@ func currentReaperIssue(h *health.Health) *health.Issue {
 	if h == nil {
 		return nil
 	}
+
 	for _, i := range h.Snapshot() {
 		if i.Component == "reaper" {
 			c := i // copy to take address safely
+
 			return &c
 		}
 	}
+
 	return nil
 }
 

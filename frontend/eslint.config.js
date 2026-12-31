@@ -11,7 +11,7 @@ export default defineConfigWithVueTs(
   vueTsConfigs.recommended,
   {
     rules: {
-      // Prettier owns formatting; keep eslint on correctness only.
+      // Prettier owns formatting. Keep eslint on correctness only.
       'vue/max-attributes-per-line': 'off',
       'vue/singleline-html-element-content-newline': 'off',
       'vue/multiline-html-element-content-newline': 'off',
@@ -20,7 +20,7 @@ export default defineConfigWithVueTs(
       'vue/html-closing-bracket-newline': 'off',
       'vue/first-attribute-linebreak': 'off',
       // The component vocabulary (Notice, Pagination) and route
-      // components (Jobs, Pools) are single words on purpose; nothing
+      // components (Jobs, Pools) are single words on purpose. Nothing
       // here shadows a native element.
       'vue/multi-word-component-names': 'off',
       // Every v-html renders a constant from layouts/icons.ts or

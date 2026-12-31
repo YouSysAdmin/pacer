@@ -48,10 +48,12 @@ type RetentionConfig struct {
 	// AuditDays is how long audit_log rows are kept before the
 	// daily pruner deletes them. Default 90.
 	AuditDays int `mapstructure:"audit_days"`
+
 	// WebhookDays is how long webhook_deliveries rows are kept.
 	// Default 7. GitHub redelivery windows are minutes, so this
 	// only matters for operator debugging.
 	WebhookDays int `mapstructure:"webhook_days"`
+
 	// JobLogDays is how long a failed job's captured bootstrap log
 	// is kept. Default 31.
 	//
@@ -82,6 +84,7 @@ type AuthConfig struct {
 
 type AuthLocalConfig struct {
 	Enabled bool `mapstructure:"enabled"`
+
 	// Email is the bootstrap user's address. On first run with an
 	// empty users table, the tool inserts a user with this email and
 	// a generated password (logged to stderr ONCE).
@@ -90,6 +93,7 @@ type AuthLocalConfig struct {
 
 type AuthOIDCConfig struct {
 	Enabled bool `mapstructure:"enabled"`
+
 	// Name is what the sign-in button calls this provider ("Sign in
 	// with <name>"). Empty falls back to the issuer's host, which is
 	// what an operator sees today: accurate, but "login.microsoft
@@ -143,7 +147,7 @@ type ServerConfig struct {
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }
 
-// AWSConfig
+// AWSConfig holds the AWS client settings.
 // `.Disabled` flips the tool into a no-AWS mode for local UI
 // dev. When true: skip credential resolution, leave Runtime.EC2 nil,
 // skip launch-template materialization (placeholder LT id stamped
@@ -154,7 +158,7 @@ type AWSConfig struct {
 	Profile  string `mapstructure:"profile"`
 }
 
-// GitHubConfig
+// GitHubConfig holds the GitHub App settings.
 // `.Disabled` flips the tool into UI-only mode: webhook +
 // runner endpoints aren't registered, orchestrator + reaper don't
 // start, App private key isn't loaded. Every other github.* field
@@ -185,6 +189,7 @@ func Load(path string) (*Config, error) {
 		v.SetConfigName("pacer")
 		v.SetConfigType("yaml")
 	}
+
 	v.SetEnvPrefix("PACER")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
@@ -211,6 +216,7 @@ func Load(path string) (*Config, error) {
 	if err := v.Unmarshal(&c); err != nil {
 		return nil, fmt.Errorf("unmarshal config: %w", err)
 	}
+
 	return &c, nil
 }
 
@@ -222,125 +228,158 @@ func (c *Config) Validate() error {
 	if c.AWS.Disabled && !c.GitHub.Disabled {
 		return fmt.Errorf("aws.disabled requires github.disabled: true (orchestrator cannot spawn without EC2)")
 	}
+
 	if !c.GitHub.Disabled {
 		if c.GitHub.AppID == 0 {
 			return fmt.Errorf("github.app_id required (set github.disabled: true to skip GitHub integration for local UI dev)")
 		}
+
 		if c.GitHub.PrivateKeyPath == "" {
 			return fmt.Errorf("github.private_key_path required")
 		}
+
 		if c.GitHub.WebhookSecret == "" {
 			return fmt.Errorf("github.webhook_secret required")
 		}
+
 		if c.GitHub.CallbackHMACSecret == "" {
 			return fmt.Errorf("github.callback_hmac_secret required (signs runner self-registration tokens)")
 		}
 	}
+
 	// public_url is baked into every LT user-data and drives the
 	// Secure cookie flag, so when set it must be a real http(s) URL.
 	if !c.GitHub.Disabled && c.Server.PublicURL == "" {
 		return fmt.Errorf("server.public_url required (spawned instances POST callbacks here)")
 	}
+
 	if c.Server.PublicURL != "" {
 		if err := validateHTTPSURL("server.public_url", c.Server.PublicURL); err != nil {
 			return err
 		}
+
 		c.Server.PublicURL = strings.TrimRight(c.Server.PublicURL, "/")
 	}
+
 	switch strings.ToLower(c.Logging.Level) {
 	case "", "debug", "info", "warn", "error":
 	default:
 		return fmt.Errorf("logging.level %q invalid: want debug, info, warn, or error", c.Logging.Level)
 	}
+
 	switch strings.ToLower(c.Logging.Format) {
 	case "", "json", "text":
 	default:
 		return fmt.Errorf("logging.format %q invalid: want json or text", c.Logging.Format)
 	}
+
 	if c.Database.Path == "" {
 		return fmt.Errorf("database.path required")
 	}
+
 	// Retention defaults are applied in Load. Validate enforces the
 	// minimum so a misconfigured override can't wipe today's rows.
 	if c.Retention.AuditDays < 1 {
 		return fmt.Errorf("retention.audit_days must be >= 1 (got %d)", c.Retention.AuditDays)
 	}
+
 	if c.Retention.JobLogDays < 1 {
 		return fmt.Errorf("retention.job_log_days must be >= 1 (got %d)", c.Retention.JobLogDays)
 	}
+
 	if c.Retention.WebhookDays < 1 {
 		return fmt.Errorf("retention.webhook_days must be >= 1 (got %d)", c.Retention.WebhookDays)
 	}
+
 	if c.Alerts.QueueWaitMinutes < 0 {
 		return fmt.Errorf("alerts.queue_wait_minutes must be >= 0 (got %d)", c.Alerts.QueueWaitMinutes)
 	}
+
 	switch c.Server.TLS.Mode {
 	case "", tlsutils.ModeNone, tlsutils.ModeManual, tlsutils.ModeSelf, tlsutils.ModeACME:
 	default:
 		return fmt.Errorf("server.tls.mode %q invalid: want one of %q, %q, %q, %q",
 			c.Server.TLS.Mode, tlsutils.ModeNone, tlsutils.ModeManual, tlsutils.ModeSelf, tlsutils.ModeACME)
 	}
+
 	if !c.Auth.Disabled {
 		if c.Auth.JWTSecret == "" {
 			return fmt.Errorf("auth.jwt_secret required when auth is enabled (set auth.disabled: true to skip)")
 		}
+
 		// HS256 is keyed on the raw bytes of the secret. Under 32 is
 		// brute-forceable. Fail fast on weak keys.
 		if len(c.Auth.JWTSecret) < 32 {
 			return fmt.Errorf("auth.jwt_secret must be at least 32 characters (generate with `openssl rand -hex 32`)")
 		}
+
 		if c.Auth.SessionTTL != "" {
 			d, err := time.ParseDuration(c.Auth.SessionTTL)
 			if err != nil || d <= 0 {
 				return fmt.Errorf("auth.session_ttl %q invalid: want a Go duration like 12h or 30m", c.Auth.SessionTTL)
 			}
 		}
+
 		if !c.Auth.Local.Enabled && !c.Auth.OIDC.Enabled {
 			return fmt.Errorf("auth enabled but no method configured: enable auth.local or auth.oidc")
 		}
+
 		// OIDC takes precedence: auto-disable local when both are on.
 		// Local is intended for first-setup / break-glass. Flip the
 		// YAML and restart for emergency fallback.
 		if c.Auth.OIDC.Enabled && c.Auth.Local.Enabled {
 			c.Auth.Local.Enabled = false
 		}
+
 		if c.Auth.Local.Enabled {
 			if c.Auth.Local.Email == "" {
 				return fmt.Errorf("auth.local.email required (bootstrap user email)")
 			}
+
 			c.Auth.Local.Email = strings.TrimSpace(strings.ToLower(c.Auth.Local.Email))
 		}
+
 		if c.Auth.OIDC.Enabled {
 			if c.Auth.OIDC.Issuer == "" {
 				return fmt.Errorf("auth.oidc.issuer required (e.g. https://accounts.example.com)")
 			}
+
 			if err := validateHTTPSURL("auth.oidc.issuer", c.Auth.OIDC.Issuer); err != nil {
 				return err
 			}
+
 			if c.Auth.OIDC.ClientID == "" {
 				return fmt.Errorf("auth.oidc.client_id required")
 			}
+
 			if c.Auth.OIDC.ClientSecret == "" {
 				return fmt.Errorf("auth.oidc.client_secret required (set via PACER_AUTH_OIDC_CLIENT_SECRET to keep it out of YAML)")
 			}
+
 			if c.Auth.OIDC.RedirectURL == "" {
 				return fmt.Errorf("auth.oidc.redirect_url required (e.g. https://pacer.example.com/api/auth/oidc/callback)")
 			}
+
 			if err := validateHTTPSURL("auth.oidc.redirect_url", c.Auth.OIDC.RedirectURL); err != nil {
 				return err
 			}
+
 			if err := requireDistinctHosts(c.Auth.OIDC.Issuer, c.Auth.OIDC.RedirectURL); err != nil {
 				return err
 			}
+
 			if len(c.Auth.OIDC.Scopes) == 0 {
 				c.Auth.OIDC.Scopes = []string{"openid", "email", "profile"}
 			}
+
 			if c.Auth.OIDC.RequireEmailVerified == nil {
 				c.Auth.OIDC.RequireEmailVerified = new(true)
 			}
+
 			if len(c.Auth.OIDC.AllowedGroups) > 0 && c.Auth.OIDC.GroupsClaim == "" {
 				return fmt.Errorf("auth.oidc.allowed_groups set but groups_claim is empty (e.g. 'groups', 'cognito:groups', 'roles')")
 			}
+
 			c.Auth.OIDC.AllowedDomains = lowerTrimAll(c.Auth.OIDC.AllowedDomains)
 			c.Auth.OIDC.AllowedEmails = lowerTrimAll(c.Auth.OIDC.AllowedEmails)
 			// Reject "@example.com"-style entries in allowed_emails:
@@ -354,10 +393,12 @@ func (c *Config) Validate() error {
 				if strings.HasPrefix(e, "@") {
 					return fmt.Errorf("auth.oidc.allowed_emails entry %q starts with '@' (use auth.oidc.allowed_domains for domain-wide allowlists)", e)
 				}
+
 				if !strings.Contains(e, "@") {
 					return fmt.Errorf("auth.oidc.allowed_emails entry %q is not an email address", e)
 				}
 			}
+
 			// Lower groups too. Most IdPs preserve the casing the
 			// admin entered (Cognito + Keycloak ship UPPERCASE roles
 			// out of the box) and the YAML rarely matches. Treating
@@ -367,6 +408,7 @@ func (c *Config) Validate() error {
 			c.Auth.OIDC.AllowedGroups = lowerTrimAll(c.Auth.OIDC.AllowedGroups)
 		}
 	}
+
 	return nil
 }
 
@@ -384,12 +426,15 @@ func validateHTTPSURL(field, raw string) error {
 	if err != nil {
 		return fmt.Errorf("%s %q is not a valid URL: %w", field, raw, err)
 	}
+
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("%s %q must include a scheme (http:// or https://); got %q - looks like you passed a bare identifier instead of an issuer URL", field, raw, u.Scheme)
+		return fmt.Errorf("%s %q must include a scheme (http:// or https://), got %q - looks like you passed a bare identifier instead of an issuer URL", field, raw, u.Scheme)
 	}
+
 	if u.Host == "" {
-		return fmt.Errorf("%s %q has no host part; expected something like https://accounts.example.com", field, raw)
+		return fmt.Errorf("%s %q has no host part, expected something like https://accounts.example.com", field, raw)
 	}
+
 	return nil
 }
 
@@ -405,13 +450,16 @@ func requireDistinctHosts(issuer, redirectURL string) error {
 	if err != nil {
 		return nil // already validated upstream. Bail to avoid double-erroring
 	}
+
 	ru, err := url.Parse(redirectURL)
 	if err != nil {
 		return nil
 	}
+
 	if strings.EqualFold(iu.Host, ru.Host) {
 		return fmt.Errorf("auth.oidc.issuer (%q) and auth.oidc.redirect_url (%q) share the same host - issuer must be the IdP (Cognito / Auth0 / Okta / Google / Keycloak), redirect_url must be pacer's own URL + /api/auth/oidc/callback", issuer, redirectURL)
 	}
+
 	return nil
 }
 
@@ -423,5 +471,6 @@ func lowerTrimAll(in []string) []string {
 			out = append(out, s)
 		}
 	}
+
 	return out
 }

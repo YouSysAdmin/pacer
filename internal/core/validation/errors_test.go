@@ -34,3 +34,26 @@ func TestFriendlyField(t *testing.T) {
 		}
 	}
 }
+
+func TestSummary(t *testing.T) {
+	a := FieldError{Message: "Alg must be one of: rsa, ed25519"}
+	b := FieldError{Message: "Name is required"}
+
+	cases := []struct {
+		name string
+		in   []FieldError
+		want string
+	}{
+		{"empty", nil, "validation failed"},
+		{"single", []FieldError{a}, a.Message},
+		{"several", []FieldError{a, b}, "validation failed: Alg must be one of: rsa, ed25519. Name is required"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Summary(c.in); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}

@@ -29,6 +29,7 @@ func TestValidate_HappyPath(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if c.Auth.Local.Email != "ops@example.com" {
 		t.Errorf("email not normalized: %q", c.Auth.Local.Email)
 	}
@@ -74,6 +75,7 @@ func TestValidate_PublicURLTrailingSlashTrimmed(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatal(err)
 	}
+
 	if c.Server.PublicURL != "https://pacer.example.com" {
 		t.Errorf("got %q", c.Server.PublicURL)
 	}
@@ -102,6 +104,7 @@ func TestValidate_OIDCDisablesLocal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+
 	if c.Auth.Local.Enabled {
 		t.Error("local auth should be auto-disabled when OIDC is enabled")
 	}

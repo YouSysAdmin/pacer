@@ -28,6 +28,7 @@ func TestInitLogger_FileSink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	l.Info("hello")
 	b, err := os.ReadFile(p)
 	if err != nil || len(b) == 0 {
@@ -39,14 +40,17 @@ func TestInitLogger_Rejections(t *testing.T) {
 	if _, err := InitLogger("warning", "stdout", "json", false); err == nil {
 		t.Error("unknown level should be rejected")
 	}
+
 	if _, err := InitLogger("info", "stdout", "yaml", false); err == nil {
 		t.Error("unknown format should be rejected")
 	}
+
 	// Bad format must fail before the sink is created.
 	p := filepath.Join(t.TempDir(), "never.log")
 	if _, err := InitLogger("info", p, "yaml", false); err == nil {
 		t.Fatal("expected error")
 	}
+
 	if _, err := os.Stat(p); !os.IsNotExist(err) {
 		t.Error("log file must not be created when format is invalid")
 	}

@@ -22,9 +22,11 @@ func newTestClient(t *testing.T, srvURL string) *Client {
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
+
 	old := apiBase
 	apiBase = srvURL
 	t.Cleanup(func() { apiBase = old })
+
 	return &Client{
 		appID:      1,
 		privateKey: key,
@@ -51,13 +53,16 @@ func TestInstallationToken_HappyPathAndCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InstallationToken: %v", err)
 	}
+
 	if tok != "ghs_test" {
 		t.Fatalf("token: %q", tok)
 	}
+
 	// Second call must come from the cache.
 	if _, err := c.InstallationToken(t.Context(), 42); err != nil {
 		t.Fatalf("cached InstallationToken: %v", err)
 	}
+
 	if calls != 1 {
 		t.Fatalf("upstream calls: want 1, got %d", calls)
 	}
@@ -99,13 +104,11 @@ func TestInstallationToken_InitiatorCancelDoesNotFailWaiters(t *testing.T) {
 	})
 
 	<-inFlight // upstream call is in progress, flight is open
-	wg.Add(1)
 	var tokB string
 	var errB error
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		tokB, errB = c.InstallationToken(t.Context(), 42)
-	}()
+	})
 
 	// Give B a moment to join the open flight, then abort A mid-fetch.
 	time.Sleep(20 * time.Millisecond)
@@ -117,6 +120,7 @@ func TestInstallationToken_InitiatorCancelDoesNotFailWaiters(t *testing.T) {
 	if errB != nil {
 		t.Fatalf("waiter failed after initiator cancel: %v", errB)
 	}
+
 	if tokB != "ghs_test" {
 		t.Fatalf("waiter token: %q", tokB)
 	}
@@ -127,8 +131,10 @@ func TestJITConfigOrg_EscapesOrgPathSegment(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
 			tokenResponse(w)
+
 			return
 		}
+
 		gotPath = r.URL.EscapedPath()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -139,6 +145,7 @@ func TestJITConfigOrg_EscapesOrgPathSegment(t *testing.T) {
 	if _, _, err := c.JITConfigOrg(t.Context(), 1, "evil/../../admin", "r", []string{"a"}, 1); err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
+
 	if gotPath != "/orgs/evil%2F..%2F..%2Fadmin/actions/runners/generate-jitconfig" {
 		t.Fatalf("org segment not escaped: %q", gotPath)
 	}

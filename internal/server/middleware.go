@@ -40,25 +40,32 @@ func requireAuth(rt *env.Runtime) fiber.Handler {
 		if rt.Config.Auth.Disabled {
 			return c.Next()
 		}
+
 		raw := extractToken(c)
 		if raw == "" {
 			return response.Unauthorized(c, "authentication required")
 		}
+
 		claims, err := authenticator.ParseToken(rt.Config.Auth.JWTSecret, raw)
 		if err != nil {
 			// Keep the reason server-side. Distinguishing "expired"
 			// from "bad signature" only helps a token forger.
 			slog.Debug("auth: session token rejected", "err", err, "client_ip", c.IP())
+
 			return response.Unauthorized(c, "invalid session")
 		}
+
 		u, err := rt.Store.User.GetByID(c.UserContext(), claims.UserID)
 		if err != nil {
 			return response.Internal(c, err)
 		}
+
 		if u == nil || u.Disabled {
 			return response.Unauthorized(c, "user not found or disabled")
 		}
+
 		c.Locals(authdomain.UserLocalKey, u)
+
 		return c.Next()
 	}
 }
@@ -69,8 +76,10 @@ func extractToken(c *fiber.Ctx) string {
 	if v := c.Cookies(authdomain.SessionCookie); v != "" {
 		return v
 	}
-	if authz := c.Get("Authorization"); strings.HasPrefix(authz, "Bearer ") {
-		return strings.TrimPrefix(authz, "Bearer ")
+
+	if tok, ok := strings.CutPrefix(c.Get("Authorization"), "Bearer "); ok {
+		return tok
 	}
+
 	return ""
 }

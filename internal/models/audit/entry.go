@@ -29,10 +29,12 @@ func Detail(kv map[string]any) string {
 	if len(kv) == 0 {
 		return ""
 	}
+
 	b, err := json.Marshal(kv)
 	if err != nil {
 		return ""
 	}
+
 	return string(b)
 }
 
@@ -51,16 +53,19 @@ const (
 	ActionJobNoPoolMatch    = "job.no_pool_match"
 	ActionJobSpawnRetry     = "job.spawn_retry"
 	ActionJobSpawnExhausted = "job.spawn_capacity_exhausted"
+
 	// GitHub dispatched the job to a different instance than the one
 	// spawned for it - normal whenever a pool runs more than one job
 	// at a time, and recorded because it moves what the reaper will
 	// terminate and fail.
 	ActionJobRunnerRebound = "job.runner_rebound"
+
 	// The job's instance ended without running it, so it went back in
 	// the queue for a new one.
 	ActionJobRequeued        = "job.requeued"
 	ActionInstanceLaunched   = "instance.launched"
 	ActionInstanceRegistered = "instance.registered"
+
 	// GitHub refused to mint a JIT config. The runner only ever sees
 	// a status code, so the reason it was refused lives here.
 	ActionRunnerRegisterFailed = "runner.register_failed"
@@ -75,10 +80,12 @@ const (
 	ActionOIDCLoginDenied      = "auth.oidc.login_denied"
 	ActionOIDCLoginFailed      = "auth.oidc.login_failed"
 	ActionUserOIDCLinked       = "user.oidc_linked"
+
 	// Settings mutations. Rotating the bootstrap token invalidates
 	// every in-flight spawn, so it must leave a trace.
 	ActionBootstrapTokenRotated = "settings.bootstrap_token_rotated"
 	ActionRetentionUpdated      = "settings.retention_updated"
+
 	// ActionAuditPruned records a manual operator-driven cleanup of
 	// the audit_log table. The entry survives the prune it describes
 	// (its occurred_at is by definition after the cutoff), so the
@@ -104,6 +111,7 @@ type ListFilter struct {
 	Actor      string
 	TargetType string
 	TargetID   string
+
 	// Q is a substring search applied across the columns operators
 	// actually need to look up: target_id (job_id, instance_id,
 	// pool/project UUID), detail (the JSON blob - instance_id,
@@ -113,6 +121,7 @@ type ListFilter struct {
 	// audit field is in practice. Empty Q disables the search.
 	// Combines with the other filters via AND.
 	Q string
+
 	// Since / Until form an inclusive-exclusive time window.
 	// Zero values disable that side of the filter.
 	Since  time.Time

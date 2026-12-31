@@ -34,10 +34,12 @@ var dummyHash = sync.OnceValue(func() string {
 		// is a degraded fallback that still parses.
 		raw = []byte("dummy-fallback-secret-never-matches-real-input")
 	}
+
 	h, err := bcrypt.GenerateFromPassword(raw, passwordCost)
 	if err != nil {
 		return ""
 	}
+
 	return string(h)
 })
 
@@ -50,6 +52,7 @@ func VerifyDummyPassword(plaintext string) bool {
 	if h == "" {
 		return false
 	}
+
 	return bcrypt.CompareHashAndPassword([]byte(h), []byte(plaintext)) == nil
 }
 
@@ -57,10 +60,12 @@ func HashPassword(plaintext string) (string, error) {
 	if plaintext == "" {
 		return "", fmt.Errorf("password required")
 	}
+
 	h, err := bcrypt.GenerateFromPassword([]byte(plaintext), passwordCost)
 	if err != nil {
 		return "", err
 	}
+
 	return string(h), nil
 }
 
@@ -68,6 +73,7 @@ func VerifyPassword(hash, plaintext string) bool {
 	if hash == "" || plaintext == "" {
 		return false
 	}
+
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(plaintext)) == nil
 }
 
@@ -80,5 +86,6 @@ func GeneratePassword() (string, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
+
 	return base64.RawURLEncoding.EncodeToString(raw)[:generatedPasswordN], nil
 }

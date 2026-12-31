@@ -76,12 +76,15 @@ func CreateOrUpdate(ctx context.Context, c *ec2.Client, iamc *iam.Client, p *poo
 	if err != nil {
 		return err
 	}
+
 	if err := validateRootVolume(p, ami); err != nil {
 		return err
 	}
+
 	if err := validateNetworking(ctx, c, p); err != nil {
 		return err
 	}
+
 	if err := validateIAMInstanceProfile(ctx, iamc, p); err != nil {
 		return err
 	}
@@ -100,8 +103,10 @@ func CreateOrUpdate(ctx context.Context, c *ec2.Client, iamc *iam.Client, p *poo
 		if err != nil {
 			return fmt.Errorf("create launch template: %w", err)
 		}
+
 		p.LaunchTemplateID = aws.ToString(out.LaunchTemplate.LaunchTemplateId)
 		p.LaunchTemplateVersion = int(aws.ToInt64(out.LaunchTemplate.LatestVersionNumber))
+
 		return nil
 	}
 
@@ -112,6 +117,7 @@ func CreateOrUpdate(ctx context.Context, c *ec2.Client, iamc *iam.Client, p *poo
 	if err != nil {
 		return fmt.Errorf("create launch template version: %w", err)
 	}
+
 	newVersion := aws.ToInt64(out.LaunchTemplateVersion.VersionNumber)
 	if _, err := c.ModifyLaunchTemplate(ctx, &ec2.ModifyLaunchTemplateInput{
 		LaunchTemplateId: aws.String(p.LaunchTemplateID),
@@ -119,7 +125,9 @@ func CreateOrUpdate(ctx context.Context, c *ec2.Client, iamc *iam.Client, p *poo
 	}); err != nil {
 		return fmt.Errorf("set default launch template version: %w", err)
 	}
+
 	p.LaunchTemplateVersion = int(newVersion)
+
 	return nil
 }
 
@@ -134,6 +142,7 @@ func MergeTags(layers ...map[string]string) map[string]string {
 	for _, layer := range layers {
 		maps.Copy(out, layer)
 	}
+
 	return out
 }
 
@@ -142,9 +151,11 @@ func validateAMI(ctx context.Context, c *ec2.Client, p *pool.Pool) (*ec2types.Im
 	if err != nil {
 		return nil, fmt.Errorf("describe ami %s: %w", p.AMIID, err)
 	}
+
 	if len(out.Images) == 0 {
 		return nil, fmt.Errorf("ami %s not found in this region", p.AMIID)
 	}
+
 	return &out.Images[0], nil
 }
 
@@ -159,20 +170,25 @@ func validateRootVolume(p *pool.Pool, ami *ec2types.Image) error {
 	if p.RootVolumeGB <= 0 {
 		return nil
 	}
+
 	rootDev := aws.ToString(ami.RootDeviceName)
 	if rootDev == "" {
 		return nil
 	}
+
 	for _, m := range ami.BlockDeviceMappings {
 		if aws.ToString(m.DeviceName) != rootDev || m.Ebs == nil {
 			continue
 		}
+
 		amiSize := int(aws.ToInt32(m.Ebs.VolumeSize))
 		if amiSize > 0 && p.RootVolumeGB < amiSize {
-			return fmt.Errorf("root_volume_gb=%d is smaller than the AMI's root volume (%dGB); set 0 to inherit the AMI default or raise the size", p.RootVolumeGB, amiSize)
+			return fmt.Errorf("root_volume_gb=%d is smaller than the AMI's root volume (%dGB), set 0 to inherit the AMI default or raise the size", p.RootVolumeGB, amiSize)
 		}
+
 		break
 	}
+
 	return nil
 }
 
@@ -180,9 +196,11 @@ func validateNetworking(ctx context.Context, c *ec2.Client, p *pool.Pool) error 
 	if _, err := c.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: p.SubnetIDs}); err != nil {
 		return fmt.Errorf("describe subnets: %w", err)
 	}
+
 	if _, err := c.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: p.SecurityGroupIDs}); err != nil {
 		return fmt.Errorf("describe security groups: %w", err)
 	}
+
 	return nil
 }
 
@@ -210,13 +228,15 @@ func validateIAMInstanceProfile(ctx context.Context, iamc *iam.Client, p *pool.P
 	if iamc == nil || p.IAMInstanceProfile == "" {
 		return nil
 	}
+
 	out, err := iamc.GetInstanceProfile(ctx, &iam.GetInstanceProfileInput{
 		InstanceProfileName: aws.String(p.IAMInstanceProfile),
 	})
 	if err != nil {
 		if _, ok := errors.AsType[*iamtypes.NoSuchEntityException](err); ok {
-			return fmt.Errorf("iam: instance profile %q not found in this account; create it with `aws iam create-instance-profile --instance-profile-name %s` then `aws iam add-role-to-instance-profile`", p.IAMInstanceProfile, p.IAMInstanceProfile)
+			return fmt.Errorf("iam: instance profile %q not found in this account, create it with `aws iam create-instance-profile --instance-profile-name %s` then `aws iam add-role-to-instance-profile`", p.IAMInstanceProfile, p.IAMInstanceProfile)
 		}
+
 		if apiErr, ok := errors.AsType[smithy.APIError](err); ok && apiErr.ErrorCode() == "AccessDenied" {
 			// Soft-pass: the orchestrator role isn't allowed to read
 			// instance profiles.
@@ -225,11 +245,14 @@ func validateIAMInstanceProfile(ctx context.Context, iamc *iam.Client, p *pool.P
 			// RunInstances time as before.
 			return nil
 		}
+
 		return fmt.Errorf("iam: get instance profile %q: %w", p.IAMInstanceProfile, err)
 	}
+
 	if len(out.InstanceProfile.Roles) == 0 {
-		return fmt.Errorf("iam: instance profile %q has no role attached; attach with `aws iam add-role-to-instance-profile --instance-profile-name %s --role-name <role>`", p.IAMInstanceProfile, p.IAMInstanceProfile)
+		return fmt.Errorf("iam: instance profile %q has no role attached, attach with `aws iam add-role-to-instance-profile --instance-profile-name %s --role-name <role>`", p.IAMInstanceProfile, p.IAMInstanceProfile)
 	}
+
 	return nil
 }
 
@@ -238,6 +261,7 @@ func buildLTData(p *pool.Pool, ami *ec2types.Image, projectName string, projectT
 	if err != nil {
 		return nil, err
 	}
+
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 
 	data := &ec2types.RequestLaunchTemplateData{
@@ -293,6 +317,7 @@ func buildLTData(p *pool.Pool, ami *ec2types.Image, projectName string, projectT
 			},
 		}
 	}
+
 	return data, nil
 }
 
@@ -305,6 +330,7 @@ func buildLTData(p *pool.Pool, ami *ec2types.Image, projectName string, projectT
 // with orchestrator-driven ones.
 func instanceTagSpecs(p *pool.Pool, projectName string, projectTags map[string]string) []ec2types.LaunchTemplateTagSpecificationRequest {
 	tags := baseTagSet(p, projectName, projectTags)
+
 	return []ec2types.LaunchTemplateTagSpecificationRequest{
 		{ResourceType: ec2types.ResourceTypeInstance, Tags: tags},
 		{ResourceType: ec2types.ResourceTypeVolume, Tags: tags},
@@ -338,6 +364,7 @@ func baseTagSet(p *pool.Pool, projectName string, projectTags map[string]string)
 	for k, v := range MergeTags(projectTags, p.Tags) {
 		tags = append(tags, ec2types.Tag{Key: aws.String(k), Value: aws.String(v)})
 	}
+
 	return tags
 }
 
@@ -361,6 +388,7 @@ func ltNameFor(p *pool.Pool, projectName string) string {
 	if len(name) > maxLen {
 		name = name[:maxLen]
 	}
+
 	return name
 }
 
@@ -385,5 +413,6 @@ func sanitizeLTName(s string) string {
 			}
 		}
 	}
+
 	return strings.TrimRight(b.String(), "-")
 }

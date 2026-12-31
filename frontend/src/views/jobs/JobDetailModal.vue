@@ -149,7 +149,7 @@ const derived = computed(() => {
 })
 
 // The market, and how its price was quoted. The two usually agree, so
-// naming the model as well would read as "spot (spot)"; it is only
+// naming the model as well would read as "spot (spot)". It is only
 // worth saying when the pricing lookup fell back to something else.
 function marketLabel(i: Instance): string {
   const market = i.spot ? 'spot' : 'on-demand'
@@ -191,7 +191,7 @@ function stepResult(step: Step): { text: string; cls: string } {
 //   < 90s   -> ok   ("the reaper just touched this")
 //   < 180s  -> warn ("one tick missed, could be transient")
 //   >= 180s -> crit ("multiple ticks missed - something is wrong")
-// Only meaningful for in-flight states; terminated rows freeze
+// Only meaningful for in-flight states. Terminated rows freeze
 // last_seen_at at termination time.
 function heartbeat(instance: Instance): { text: string; cls: string } {
   if (!instance.last_seen_at) return { text: 'never', cls: 'badge badge-danger' }

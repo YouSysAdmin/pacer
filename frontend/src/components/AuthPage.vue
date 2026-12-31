@@ -6,7 +6,7 @@
 // forgot, reset and confirm - and they had drifted in exactly the way
 // five copies do. The mark was 48px on two pages and 52px on three,
 // because two of them pinned a width in CSS while all five ASKED the
-// component for 52; and it took the card's text colour on three and was
+// component for 52, and it took the card's text colour on three and was
 // left to inherit on the other two. Nobody decided any of that.
 //
 // The size lives here and nowhere else now. A width in CSS beats the

@@ -21,6 +21,7 @@ func TestRenderUserData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render: %v", err)
 	}
+
 	// Per-job state must NOT be templated into the script - the
 	// runner fetches it via /api/runner/bootstrap at boot.
 	// Regressions here would reintroduce per-spawn LT-version churn.
@@ -36,6 +37,7 @@ func TestRenderUserData(t *testing.T) {
 			t.Fatalf("rendered user-data must not contain %q", forbidden)
 		}
 	}
+
 	for _, want := range []string{
 		"SERVER_URL='https://pacer.example'",
 		"RUNNER_VERSION='2.319.1'",
@@ -75,9 +77,11 @@ func TestMergeTags(t *testing.T) {
 		if got["cost_center"] != "beta" {
 			t.Fatalf("pool tag should override project: got %q", got["cost_center"])
 		}
+
 		if got["team"] != "core" {
 			t.Fatalf("project-only tag missing: got %v", got)
 		}
+
 		if got["shape"] != "large" {
 			t.Fatalf("pool-only tag missing: got %v", got)
 		}
@@ -92,6 +96,7 @@ func TestMergeTags(t *testing.T) {
 		if got["layer"] != "repo" {
 			t.Fatalf("repo (last) layer should win: got %q", got["layer"])
 		}
+
 		for _, k := range []string{"p_only", "po_only", "r_only"} {
 			if got[k] != "yes" {
 				t.Fatalf("non-conflicting key %q dropped: got %v", k, got)
@@ -114,6 +119,7 @@ func TestMergeTags(t *testing.T) {
 		if project["k"] != "project" {
 			t.Fatalf("project map mutated: %v", project)
 		}
+
 		if pool["k"] != "pool" {
 			t.Fatalf("pool map mutated: %v", pool)
 		}
@@ -133,6 +139,7 @@ func TestBuildLTData_Market(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if got := data.InstanceMarketOptions != nil; got != tc.inLT {
 			t.Errorf("spot=%v fallback=%v: market in LT = %v", tc.spot, tc.fallback, got)
 		}

@@ -28,6 +28,7 @@ type stubReaper struct {
 
 func (s *stubReaper) Tick(_ context.Context) (int, error) {
 	s.calls++
+
 	return s.checked, s.err
 }
 
@@ -36,6 +37,7 @@ func newApp(rt *env.Runtime) *fiber.App {
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Get("/api/health", h.List)
 	app.Post("/api/reconcile", h.Reconcile)
+
 	return app
 }
 
@@ -45,6 +47,7 @@ func decode(t *testing.T, r *http.Response, into any) {
 	if _, err := buf.ReadFrom(r.Body); err != nil {
 		t.Fatalf("read body: %v", err)
 	}
+
 	if err := json.Unmarshal(buf.Bytes(), into); err != nil {
 		t.Fatalf("decode body %q: %v", buf.String(), err)
 	}
@@ -59,9 +62,11 @@ func TestList_Empty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Test: %v", err)
 	}
+
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: want 200, got %d", resp.StatusCode)
 	}
+
 	var body struct {
 		Issues []health.Issue `json:"issues"`
 	}
@@ -82,6 +87,7 @@ func TestList_WithIssues(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: %d", resp.StatusCode)
 	}
+
 	var body struct {
 		Issues []health.Issue `json:"issues"`
 	}
@@ -89,10 +95,12 @@ func TestList_WithIssues(t *testing.T) {
 	if len(body.Issues) != 2 {
 		t.Fatalf("want 2 issues, got %d", len(body.Issues))
 	}
+
 	// Snapshot is alphabetical: preflight before reaper.
 	if body.Issues[0].Component != "preflight" {
 		t.Errorf("issue[0]: %s", body.Issues[0].Component)
 	}
+
 	if body.Issues[1].Component != "reaper" {
 		t.Errorf("issue[1]: %s", body.Issues[1].Component)
 	}
@@ -121,9 +129,11 @@ func TestReconcile_InvokesReaper(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status: %d", resp.StatusCode)
 	}
+
 	if stub.calls != 1 {
 		t.Fatalf("Tick should be called once, got %d", stub.calls)
 	}
+
 	var body struct {
 		Checked int           `json:"checked"`
 		Issue   *health.Issue `json:"issue,omitempty"`
@@ -132,6 +142,7 @@ func TestReconcile_InvokesReaper(t *testing.T) {
 	if body.Checked != 3 {
 		t.Fatalf("checked: want 3, got %d", body.Checked)
 	}
+
 	if body.Issue != nil {
 		t.Fatalf("issue should be nil on clean sweep, got %+v", body.Issue)
 	}
@@ -159,6 +170,7 @@ func TestReconcile_SurfacesReaperIssue(t *testing.T) {
 	if body.Issue == nil {
 		t.Fatal("issue should be present in body")
 	}
+
 	if body.Issue.Component != "reaper" {
 		t.Fatalf("issue.component: %s", body.Issue.Component)
 	}

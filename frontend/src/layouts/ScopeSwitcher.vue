@@ -28,7 +28,7 @@ const open = ref(false)
 const root = ref<HTMLElement | null>(null)
 
 // Routes the scope cannot narrow. Backup and Settings are global by
-// nature; audit_log carries no project_id column, so filtering it
+// nature, and audit_log carries no project_id column, so filtering it
 // would need a migration rather than a query param. Saying so beats
 // a control that looks live and changes nothing.
 const GLOBAL_ROUTES = ['/backup', '/settings', '/audit']

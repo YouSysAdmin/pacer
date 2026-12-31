@@ -31,6 +31,7 @@ func seedFailedJob(t *testing.T, rt *env.Runtime, id string, age time.Duration, 
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	// Put writes the job's identity and lifecycle, not its outcome:
 	// failure_log and estimated_cost_usd belong to MarkFailedWithLog
 	// and the cost finalizer. Stamp them directly so the row looks
@@ -41,6 +42,7 @@ func seedFailedJob(t *testing.T, rt *env.Runtime, id string, age time.Duration, 
 		cost, log, id); err != nil {
 		t.Fatal(err)
 	}
+
 	return completed
 }
 
@@ -51,6 +53,7 @@ func seedProjectPool(t *testing.T, rt *env.Runtime) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Pool.Put(t.Context(), &poolmodel.Pool{
 		ID: "po-1", ProjectID: "p-1", Name: "default", IsDefault: true, Priority: 100,
 		AMIID: "ami-1", InstanceTypes: []string{"t3.large"}, SubnetIDs: []string{"subnet-1"},
@@ -66,6 +69,7 @@ func seedProjectPool(t *testing.T, rt *env.Runtime) {
 // so a partial Runtime panics rather than skipping.
 func newPrunerRuntime(t *testing.T, jobLogDays int) *env.Runtime {
 	t.Helper()
+
 	return newPrunerRT(t, &env.Config{
 		Retention: env.RetentionConfig{AuditDays: 90, WebhookDays: 7, JobLogDays: jobLogDays},
 	})
@@ -85,9 +89,11 @@ func TestPruner_ClearsOldJobLogsKeepsRecent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if old.FailureLog != "" {
 		t.Errorf("log past the window should be cleared, got %q", old.FailureLog)
 	}
+
 	// The reason the job failed is a sentence, not a log - it costs
 	// nothing to keep and is what the jobs list renders.
 	if old.FailureMessage == "" || old.FailureStage == "" {
@@ -98,6 +104,7 @@ func TestPruner_ClearsOldJobLogsKeepsRecent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if recent.FailureLog != "recent bootstrap output" {
 		t.Errorf("log inside the window must survive, got %q", recent.FailureLog)
 	}
@@ -119,6 +126,7 @@ func TestPruner_JobLogSweepPreservesStats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	orchestrator.NewPruner(rt).Tick(t.Context())
 	after, _, err := rt.Store.Stats.Rollup(t.Context(), statsmodel.ByProject, from, to, "")
 	if err != nil {
@@ -128,6 +136,7 @@ func TestPruner_JobLogSweepPreservesStats(t *testing.T) {
 	if before.Jobs != 1 {
 		t.Fatalf("precondition: expected the seeded job in the rollup, got %d", before.Jobs)
 	}
+
 	if after.Jobs != before.Jobs || after.EstCostUSD != before.EstCostUSD {
 		t.Fatalf("sweep changed history: jobs %d -> %d, cost %v -> %v",
 			before.Jobs, after.Jobs, before.EstCostUSD, after.EstCostUSD)
@@ -142,16 +151,18 @@ func TestPruner_JobLogRespectsSettingsOverride(t *testing.T) {
 	seedProjectPool(t, rt)
 	seedFailedJob(t, rt, "j-mid", 10*24*time.Hour, "ten days old")
 
-	// Default 31d would keep it; an override of 7d must not.
+	// Default 31d would keep it, an override of 7d must not.
 	if err := rt.Store.Settings.Put(t.Context(), "job_log_retention_days", "7"); err != nil {
 		t.Fatal(err)
 	}
+
 	orchestrator.NewPruner(rt).Tick(t.Context())
 
 	j, err := rt.Store.Job.Get(t.Context(), "j-mid")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if j.FailureLog != "" {
 		t.Fatalf("override ignored: log still present (%q)", j.FailureLog)
 	}
@@ -170,6 +181,7 @@ func TestPruner_LeavesUnfinishedJobsAlone(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := rt.DB.DB().ExecContext(t.Context(),
 		`UPDATE jobs SET failure_log = ? WHERE id = ?`, "partial output", "j-live"); err != nil {
 		t.Fatal(err)
@@ -181,6 +193,7 @@ func TestPruner_LeavesUnfinishedJobsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if j.FailureLog != "partial output" {
 		t.Fatalf("running job's log was cleared: %q", j.FailureLog)
 	}
@@ -200,13 +213,16 @@ func TestClearLogsOlderThan_ReportsOnlyRowsItChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if n != 1 {
 		t.Fatalf("first sweep: cleared %d, want 1 (the empty one is not work)", n)
 	}
+
 	n, err = rt.Store.Job.ClearLogsOlderThan(t.Context(), cutoff)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if n != 0 {
 		t.Fatalf("second sweep: cleared %d, want 0", n)
 	}

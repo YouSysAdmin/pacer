@@ -4,7 +4,7 @@
 // Pacer, Copyright (c) 2026 YouSysAdmin
 
 // Who the pool is: project, name, flags, priority. The parent owns
-// the draft; this group mutates it in place (one reactive object, one
+// the draft. This group mutates it in place (one reactive object, one
 // owner, three renderers).
 import { computed } from 'vue'
 import { POOL_NAME_PATTERN, POOL_NAME_RE } from '@/lib/validators'
@@ -43,7 +43,7 @@ const nameError = computed(() =>
         class="form-input"
         placeholder="large, medium, arm"
         :pattern="POOL_NAME_PATTERN"
-        title="lowercase alphanumeric, underscore, or dash; not starting or ending with a dash"
+        title="lowercase alphanumeric, underscore, or dash, not starting or ending with a dash"
         required
         :maxlength="NAME_MAX"
         @input="clearError('name')"

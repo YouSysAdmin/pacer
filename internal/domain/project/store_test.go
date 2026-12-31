@@ -5,7 +5,6 @@
 package project
 
 import (
-	"context"
 	"database/sql"
 	"strings"
 	"testing"
@@ -16,7 +15,7 @@ import (
 
 func TestProject_PutGet_RoundTrip(t *testing.T) {
 	s := NewStore(testutil.OpenTestDB(t))
-	ctx := context.Background()
+	ctx := t.Context()
 
 	in := &projectmodel.Project{
 		ID:                   "p-1",
@@ -33,12 +32,15 @@ func TestProject_PutGet_RoundTrip(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("Get: %v %v", got, err)
 	}
+
 	if got.Name != "demo" || got.MaxConcurrentRunners != 7 {
 		t.Fatalf("round-trip mismatch: %+v", got)
 	}
+
 	if got.Tags["team"] != "core" || got.Tags["cost_center"] != "alpha" {
 		t.Fatalf("tags lost: %v", got.Tags)
 	}
+
 	if got.Scope != projectmodel.ScopeRepo {
 		t.Fatalf("scope: want %q, got %q", projectmodel.ScopeRepo, got.Scope)
 	}
@@ -46,10 +48,11 @@ func TestProject_PutGet_RoundTrip(t *testing.T) {
 
 func TestProject_GetByName_NotFound(t *testing.T) {
 	s := NewStore(testutil.OpenTestDB(t))
-	got, err := s.GetByName(context.Background(), "nope")
+	got, err := s.GetByName(t.Context(), "nope")
 	if err != nil {
 		t.Fatalf("GetByName err: %v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("expected nil for missing project, got %v", got)
 	}
@@ -57,7 +60,7 @@ func TestProject_GetByName_NotFound(t *testing.T) {
 
 func TestProject_GetByOrgName_CaseInsensitive(t *testing.T) {
 	s := NewStore(testutil.OpenTestDB(t))
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := s.Put(ctx, &projectmodel.Project{
 		ID: "p-1", Name: "octocat-runners",
@@ -71,9 +74,11 @@ func TestProject_GetByOrgName_CaseInsensitive(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GetByOrgName(%q): %v", q, err)
 		}
+
 		if got == nil {
-			t.Fatalf("GetByOrgName(%q): nil; expected p-1", q)
+			t.Fatalf("GetByOrgName(%q): nil, expected p-1", q)
 		}
+
 		if got.ID != "p-1" || got.RunnerGroupID != 7 {
 			t.Fatalf("GetByOrgName(%q): %+v", q, got)
 		}
@@ -82,7 +87,7 @@ func TestProject_GetByOrgName_CaseInsensitive(t *testing.T) {
 
 func TestProject_GetByOrgName_RepoScopeIgnored(t *testing.T) {
 	s := NewStore(testutil.OpenTestDB(t))
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := s.Put(ctx, &projectmodel.Project{
 		ID: "repo-proj", Name: "repo-proj",
@@ -95,6 +100,7 @@ func TestProject_GetByOrgName_RepoScopeIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByOrgName: %v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("repo-scoped project returned by GetByOrgName: %+v", got)
 	}
@@ -102,7 +108,7 @@ func TestProject_GetByOrgName_RepoScopeIgnored(t *testing.T) {
 
 func TestProject_OrgScopeUniqueIndex(t *testing.T) {
 	s := NewStore(testutil.OpenTestDB(t))
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := s.Put(ctx, &projectmodel.Project{
 		ID: "first", Name: "first",
@@ -118,6 +124,7 @@ func TestProject_OrgScopeUniqueIndex(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected unique-constraint violation for duplicate org_name, got nil")
 	}
+
 	if !strings.Contains(strings.ToLower(err.Error()), "unique") {
 		t.Fatalf("expected UNIQUE error, got: %v", err)
 	}
@@ -125,7 +132,7 @@ func TestProject_OrgScopeUniqueIndex(t *testing.T) {
 
 func TestProject_OrgUniqueIgnoresRepoScope(t *testing.T) {
 	s := NewStore(testutil.OpenTestDB(t))
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := s.Put(ctx, &projectmodel.Project{
 		ID: "org-1", Name: "org-1",
@@ -133,6 +140,7 @@ func TestProject_OrgUniqueIgnoresRepoScope(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("org Put: %v", err)
 	}
+
 	if err := s.Put(ctx, &projectmodel.Project{
 		ID: "repo-1", Name: "repo-1",
 		Scope: projectmodel.ScopeRepo, OrgName: "octocat",
@@ -144,11 +152,12 @@ func TestProject_OrgUniqueIgnoresRepoScope(t *testing.T) {
 func TestProject_ConcurrentRunnerCount(t *testing.T) {
 	db := testutil.OpenTestDB(t)
 	s := NewStore(db)
-	ctx := context.Background()
+	ctx := t.Context()
 
 	if err := s.Put(ctx, &projectmodel.Project{ID: "p", Name: "p"}); err != nil {
 		t.Fatalf("Put project: %v", err)
 	}
+
 	insertPool(t, db, "po", "p")
 
 	insertJob(t, db, "j1", "p", "po", "claimed")
@@ -161,6 +170,7 @@ func TestProject_ConcurrentRunnerCount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConcurrentRunnerCount: %v", err)
 	}
+
 	if n != 3 {
 		t.Fatalf("want 3 active, got %d", n)
 	}
@@ -168,7 +178,7 @@ func TestProject_ConcurrentRunnerCount(t *testing.T) {
 
 func insertPool(t *testing.T, db *sql.DB, id, projectID string) {
 	t.Helper()
-	_, err := db.ExecContext(context.Background(), `
+	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO pools (
 			id, project_id, name, is_default, priority,
 			ami_id, instance_types, subnet_ids, security_group_ids,
@@ -190,7 +200,7 @@ var jobCounter int64
 func insertJob(t *testing.T, db *sql.DB, id, projectID, poolID, status string) {
 	t.Helper()
 	jobCounter++
-	_, err := db.ExecContext(context.Background(), `
+	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO jobs (
 			id, gh_job_id, gh_run_id, installation_id,
 			repo_full_name, project_id, pool_id, status, payload

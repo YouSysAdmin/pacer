@@ -22,14 +22,17 @@ func TestSetGetClearSnapshot(t *testing.T) {
 	if msg, ok := h.Get("reaper"); !ok || msg != "describe failed" {
 		t.Fatalf("Get reaper: ok=%v msg=%q", ok, msg)
 	}
+
 	snap := h.Snapshot()
 	if len(snap) != 2 {
 		t.Fatalf("snapshot len: want 2, got %d", len(snap))
 	}
+
 	// Snapshot must be sorted by component for deterministic UI order.
 	if snap[0].Component != "preflight" || snap[1].Component != "reaper" {
 		t.Fatalf("snapshot order: %v", snap)
 	}
+
 	for _, i := range snap {
 		if i.Since.IsZero() {
 			t.Fatalf("Since not stamped on %s", i.Component)
@@ -40,6 +43,7 @@ func TestSetGetClearSnapshot(t *testing.T) {
 	if _, ok := h.Get("reaper"); ok {
 		t.Fatalf("reaper not cleared")
 	}
+
 	if got := len(h.Snapshot()); got != 1 {
 		t.Fatalf("post-clear snapshot len: want 1, got %d", got)
 	}
@@ -55,6 +59,7 @@ func TestSet_PreservesSinceOnRepeat(t *testing.T) {
 	if orig != "describe failed" {
 		t.Fatalf("initial msg: %q", orig)
 	}
+
 	since := h.Snapshot()[0].Since
 
 	time.Sleep(2 * time.Millisecond)
@@ -86,33 +91,28 @@ func TestSet_EmptyComponent_NoOp(t *testing.T) {
 func TestRace(t *testing.T) {
 	h := New()
 	var wg sync.WaitGroup
-	for i := range 10 {
-		wg.Add(4)
-		go func(n int) {
-			defer wg.Done()
+	for range 10 {
+		wg.Go(func() {
 			for range 200 {
 				h.Set("reaper", "msg")
-				_ = n
 			}
-		}(i)
-		go func() {
-			defer wg.Done()
+		})
+		wg.Go(func() {
 			for range 200 {
 				h.Clear("reaper")
 			}
-		}()
-		go func() {
-			defer wg.Done()
+		})
+		wg.Go(func() {
 			for range 200 {
 				_ = h.Snapshot()
 			}
-		}()
-		go func() {
-			defer wg.Done()
+		})
+		wg.Go(func() {
 			for range 200 {
 				_, _ = h.Get("reaper")
 			}
-		}()
+		})
 	}
+
 	wg.Wait()
 }

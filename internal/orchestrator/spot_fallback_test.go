@@ -39,6 +39,7 @@ func (f *fakeEC2) markets() []string {
 	for _, v := range f.launches {
 		out = append(out, marketOf(v))
 	}
+
 	return out
 }
 
@@ -47,6 +48,7 @@ func marketOf(v url.Values) string {
 		v.Get("InstanceMarketOptions.MarketType") == "spot" {
 		return "spot"
 	}
+
 	return "on-demand"
 }
 
@@ -56,13 +58,16 @@ func (f *fakeEC2) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	action := v.Get("Action")
 	if action != "CreateFleet" && action != "RunInstances" {
 		_, _ = fmt.Fprintf(w, "<%sResponse><return>true</return></%sResponse>", action, action)
+
 		return
 	}
+
 	f.launches = append(f.launches, v)
 	code := f.odErr
 	if marketOf(v) == "spot" {
 		code = f.spotErr
 	}
+
 	switch {
 	case action == "CreateFleet" && code != "":
 		_, _ = fmt.Fprintf(w, "<CreateFleetResponse><errorSet><item><errorCode>%s</errorCode></item></errorSet></CreateFleetResponse>", code)
@@ -91,25 +96,31 @@ func spawnOnce(t *testing.T, fake *fakeEC2, method string, fallback bool, attemp
 	if err := rt.Store.Project.Put(t.Context(), &projectmodel.Project{ID: "p", Name: "p", Scope: projectmodel.ScopeRepo, Tags: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
+
 	p := &pool.Pool{ID: "po", ProjectID: "p", Name: "default", IsDefault: true, AMIID: "ami-1",
 		InstanceTypes: []string{"t3.small"}, SubnetIDs: []string{"s-1"}, MaxRuntimeMinutes: 60, MaxConcurrentRunners: 5,
 		Spot: true, SpotFallback: fallback, SpawnMethod: method, LaunchTemplateID: "lt-1"}
 	if err := rt.Store.Pool.Put(t.Context(), p); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Job.Put(t.Context(), &job.Job{ID: "j", GHJobID: 1, GHRunID: 1, InstallationID: 1,
 		RepoFullName: "o/r", ProjectID: p.ProjectID, PoolID: p.ID, Status: job.StatusQueued, Payload: []byte("{}")}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Job.Reschedule(t.Context(), "j", attempts, time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
+
 	j, err := rt.Store.Job.Claim(t.Context(), time.Now().UTC())
 	if err != nil || j == nil {
 		t.Fatalf("claim: %v %v", j, err)
 	}
+
 	o := &Orchestrator{Runtime: rt, HMACKey: []byte("k")}
 	spawnErr, exhausted := o.spawn(t.Context(), j)
+
 	return rt, spawnErr, exhausted
 }
 
@@ -137,20 +148,24 @@ func TestSpotFallback(t *testing.T) {
 			if method == SpawnMethodRunInstances && !tc.fallback {
 				continue
 			}
+
 			t.Run(tc.name+"/"+method, func(t *testing.T) {
 				fake := tc.fake
 				rt, err, exhausted := spawnOnce(t, &fake, method, tc.fallback, tc.attempts)
 				if !slices.Equal(fake.markets(), tc.markets) || exhausted != tc.exhausted || (err != nil) != tc.exhausted {
 					t.Fatalf("markets=%v exhausted=%v err=%v", fake.markets(), exhausted, err)
 				}
+
 				if tc.exhausted {
 					return
 				}
+
 				wantSpot := len(tc.markets) == 1
 				i := mustGetInstance(t, rt, "i-1")
 				if i.Spot != wantSpot {
 					t.Fatalf("instance recorded as spot=%v", i.Spot)
 				}
+
 				entries, _ := rt.Store.Audit.List(t.Context(), audit.ListFilter{Action: audit.ActionInstanceLaunched})
 				if len(entries) != 1 || !strings.Contains(entries[0].Detail, fmt.Sprintf(`"spot_fallback":%v`, !wantSpot)) {
 					t.Fatalf("audit: %+v", entries)
@@ -166,6 +181,7 @@ func TestSpotFallback_UsesItsOwnClientToken(t *testing.T) {
 	if _, err, _ := spawnOnce(t, fake, SpawnMethodFleet, true, 2); err != nil {
 		t.Fatal(err)
 	}
+
 	a, b := fake.launches[0].Get("ClientToken"), fake.launches[1].Get("ClientToken")
 	if a == "" || a == b {
 		t.Fatalf("tokens: %q %q", a, b)

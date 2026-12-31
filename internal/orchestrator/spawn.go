@@ -48,6 +48,7 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 	if len(overrides) == 0 {
 		return nil, false, fmt.Errorf("pool %s has no instance_types x subnets to launch into", sc.pool.Name)
 	}
+
 	onDemandAlloc, spotAlloc := allocationStrategies(sc.pool.AllocationStrategy)
 
 	in := &ec2.CreateFleetInput{
@@ -92,12 +93,14 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 		// A second request within the same attempt needs its own token.
 		token += "-od"
 	}
+
 	in.ClientToken = aws.String(token)
 
 	out, err := o.Runtime.EC2.CreateFleet(ctx, in)
 	if err != nil {
 		return nil, false, fmt.Errorf("create fleet: %w", err)
 	}
+
 	if len(out.Instances) > 0 && len(out.Instances[0].InstanceIds) > 0 {
 		instID := out.Instances[0].InstanceIds[0]
 		instType := string(out.Instances[0].InstanceType)
@@ -112,6 +115,7 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 				az = o.resolveSubnetAZ(ctx, aws.ToString(lts.Overrides.SubnetId))
 			}
 		}
+
 		// Post-launch tagging: per-job + repo user tags Fleet's API
 		// surface can't carry on its own. The instance came up with
 		// managed-by tag from the LT, so the IAM CreateTags Sid
@@ -128,9 +132,10 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 		bctx, cancel := detach(ctx)
 		defer cancel()
 		if err := o.postTagInstanceRetry(bctx, sc, instID); err != nil {
-			slog.Warn("orchestrator: post-launch tagging failed; instance keeps its launch-template tags",
+			slog.Warn("orchestrator: post-launch tagging failed, instance keeps its launch-template tags",
 				"instance_id", instID, "job_id", sc.job.ID, "err", err)
 		}
+
 		return &spawnResult{InstanceID: instID, InstanceType: instType, AZ: az}, false, nil
 	}
 
@@ -140,8 +145,10 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 		// Theoretically unreachable per the CreateFleet contract -
 		// log loudly so we notice if AWS ever changes the shape.
 		slog.Error("orchestrator: create fleet returned 0 instances and 0 errors (AWS contract changed?)")
+
 		return nil, false, fmt.Errorf("create fleet returned 0 instances and 0 errors (unexpected)")
 	}
+
 	allCapacity := true
 	for _, e := range out.Errors {
 		if !isCapacityErrorCode(aws.ToString(e.ErrorCode)) {
@@ -149,12 +156,14 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 			break
 		}
 	}
+
 	last := out.Errors[len(out.Errors)-1]
 	summary := fmt.Errorf("fleet exhausted %d combos (last: %s: %s)",
 		len(out.Errors), aws.ToString(last.ErrorCode), aws.ToString(last.ErrorMessage))
 	if allCapacity {
 		return nil, true, summary
 	}
+
 	return nil, false, summary
 }
 
@@ -162,6 +171,7 @@ func defaultCapacityType(spot bool) ec2types.DefaultTargetCapacityType {
 	if spot {
 		return ec2types.DefaultTargetCapacityTypeSpot
 	}
+
 	return ec2types.DefaultTargetCapacityTypeOnDemand
 }
 
@@ -182,9 +192,11 @@ func buildFleetOverrides(instanceTypes, subnetIDs []string, priorityMode bool) [
 			if priorityMode {
 				ov.Priority = aws.Float64(float64(i))
 			}
+
 			out = append(out, ov)
 		}
 	}
+
 	return out
 }
 
@@ -243,10 +255,12 @@ func (o *Orchestrator) postTagInstance(ctx context.Context, sc *spawnContext, in
 	if len(tags) == 0 {
 		return nil
 	}
+
 	_, err := o.Runtime.EC2.CreateTags(ctx, &ec2.CreateTagsInput{
 		Resources: []string{instID},
 		Tags:      tags,
 	})
+
 	return err
 }
 
@@ -259,11 +273,13 @@ func (o *Orchestrator) postTagInstanceRetry(ctx context.Context, sc *spawnContex
 	if err == nil {
 		return nil
 	}
+
 	select {
 	case <-ctx.Done():
 		return err
 	case <-time.After(500 * time.Millisecond):
 	}
+
 	return o.postTagInstance(ctx, sc, instID)
 }
 
@@ -272,10 +288,12 @@ func postLaunchTags(sc *spawnContext) []ec2types.Tag {
 	for k, v := range sc.repoTags {
 		tags = append(tags, ec2types.Tag{Key: aws.String(k), Value: aws.String(v)})
 	}
+
 	tags = append(tags,
 		ec2types.Tag{Key: aws.String("gha:job_id"), Value: aws.String(sc.job.ID)},
 		ec2types.Tag{Key: aws.String("gha:repo"), Value: aws.String(sc.job.RepoFullName)},
 	)
+
 	return tags
 }
 
@@ -293,6 +311,7 @@ func (o *Orchestrator) spawnRunInstances(ctx context.Context, sc *spawnContext) 
 	if len(sc.pool.InstanceTypes) == 0 || len(sc.pool.SubnetIDs) == 0 {
 		return nil, false, fmt.Errorf("pool %s has no instance_types or subnets to launch into", sc.pool.Name)
 	}
+
 	tagSpec := buildTagSpecs(sc)
 	// The LT names the market unless the pool has a fallback.
 	var market *ec2types.InstanceMarketOptionsRequest
@@ -329,19 +348,23 @@ func (o *Orchestrator) spawnRunInstances(ctx context.Context, sc *spawnContext) 
 			typeUsed = t
 			break
 		}
+
 		if runErr == nil {
 			// Accepted the call but launched nothing. Not a documented
 			// RunInstances outcome, so treat it as permanent rather
 			// than burning the retry budget on it.
 			return nil, false, fmt.Errorf("run instances (%s): no error and no instances", t)
 		}
+
 		if !isCapacityError(runErr) {
 			return nil, false, fmt.Errorf("run instances (%s): %w", t, runErr)
 		}
+
 		slog.Warn("orchestrator: capacity insufficient, trying next type", "type", t, "err", runErr)
 	}
+
 	if runOut == nil || len(runOut.Instances) == 0 {
-		return nil, true, fmt.Errorf("all instance types exhausted (last err: %v)", runErr)
+		return nil, true, fmt.Errorf("all instance types exhausted (last err: %w)", runErr)
 	}
 
 	instID := aws.ToString(runOut.Instances[0].InstanceId)
@@ -349,6 +372,7 @@ func (o *Orchestrator) spawnRunInstances(ctx context.Context, sc *spawnContext) 
 	if p := runOut.Instances[0].Placement; p != nil {
 		az = aws.ToString(p.AvailabilityZone)
 	}
+
 	return &spawnResult{InstanceID: instID, InstanceType: typeUsed, AZ: az}, false, nil
 }
 
@@ -359,5 +383,6 @@ func fleetClientToken(j *job.Job) string {
 	if j.ClaimedAt != nil {
 		claimed = j.ClaimedAt.Unix()
 	}
+
 	return fmt.Sprintf("%s-%d-%d", j.ID, j.Attempts, claimed)
 }

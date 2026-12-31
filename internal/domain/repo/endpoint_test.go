@@ -25,6 +25,7 @@ func newApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	h := &repo.Handler{Runtime: rt}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Post("/api/repos", h.Bind)
+
 	return app, rt
 }
 
@@ -39,6 +40,7 @@ func seedProject(t *testing.T, rt *env.Runtime) *projectmodel.Project {
 	if err := rt.Store.Project.Put(t.Context(), p); err != nil {
 		t.Fatalf("Project.Put: %v", err)
 	}
+
 	return p
 }
 
@@ -48,12 +50,14 @@ func bind(t *testing.T, app *fiber.App, body map[string]any) *http.Response {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
+
 	req := httptest.NewRequest(http.MethodPost, "/api/repos", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	res, err := app.Test(req, -1)
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return res
 }
 
@@ -77,6 +81,7 @@ func TestRepoBind_RejectsNegativeConcurrencyCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Repo.Get: %v", err)
 	}
+
 	if r != nil {
 		t.Fatalf("rejected bind must not persist a row, got %+v", r)
 	}
@@ -103,10 +108,12 @@ func TestRepoBind_AcceptsZeroAndPositiveCaps(t *testing.T) {
 			if res.StatusCode != http.StatusCreated {
 				t.Fatalf("status: want 201, got %d", res.StatusCode)
 			}
+
 			r, err := rt.Store.Repo.Get(t.Context(), tc.repo)
 			if err != nil || r == nil {
 				t.Fatalf("Repo.Get: %v %v", r, err)
 			}
+
 			if r.MaxConcurrentRunners == nil || *r.MaxConcurrentRunners != tc.cap {
 				t.Fatalf("cap: want %d, got %v", tc.cap, r.MaxConcurrentRunners)
 			}

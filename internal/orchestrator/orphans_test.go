@@ -27,6 +27,7 @@ type fakeGH struct {
 
 func (f *fakeGH) WorkflowJob(context.Context, int64, string, string, int64) ([]byte, error) {
 	f.calls++
+
 	return []byte(f.body), f.err
 }
 
@@ -40,14 +41,17 @@ func seedOrphan(t *testing.T, endedAgo time.Duration) *env.Runtime {
 	if _, err := rt.DB.DB().ExecContext(ctx, `UPDATE jobs SET runner_instance_id = NULL WHERE id = 'job-B'`); err != nil {
 		t.Fatalf("clear runner: %v", err)
 	}
+
 	if err := rt.Store.Job.MarkCompleted(ctx, "job-A", time.Now()); err != nil {
 		t.Fatalf("MarkCompleted: %v", err)
 	}
+
 	for _, id := range []string{"i-aaa", "i-bbb"} {
 		if err := rt.Store.Instance.UpdateState(ctx, id, instance.StateTerminated, time.Now().Add(-endedAgo)); err != nil {
 			t.Fatalf("UpdateState: %v", err)
 		}
 	}
+
 	return rt
 }
 
@@ -57,6 +61,7 @@ func getJob(t *testing.T, rt *env.Runtime, id string) *jobmodel.Job {
 	if err != nil || j == nil {
 		t.Fatalf("Job.Get %s: %v", id, err)
 	}
+
 	return j
 }
 
@@ -68,15 +73,18 @@ func TestOrphan_QueuedOnGitHub_IsRequeuedAndClaimable(t *testing.T) {
 	if _, err := r.Tick(t.Context()); err != nil {
 		t.Fatalf("Tick: %v", err)
 	}
+
 	j := getJob(t, rt, "job-B")
 	if j.Status != jobmodel.StatusQueued || j.InstanceID != "" || j.CallbackTokenHash != "" ||
 		j.ClaimedAt != nil || j.StartedAt != nil || j.Attempts != 1 {
 		t.Fatalf("not cleanly requeued: %+v", j)
 	}
+
 	entries, _ := rt.Store.Audit.List(t.Context(), audit.ListFilter{Action: audit.ActionJobRequeued})
 	if len(entries) != 1 {
 		t.Fatalf("want 1 requeue audit row, got %d", len(entries))
 	}
+
 	got, err := rt.Store.Job.Claim(t.Context(), time.Now())
 	if err != nil || got == nil || got.ID != "job-B" {
 		t.Fatalf("requeued job must be claimable, got %v %v", got, err)
@@ -124,6 +132,7 @@ func TestOrphan_GivesUpAfterMaxAttempts(t *testing.T) {
 		`UPDATE jobs SET attempts = ? WHERE id = 'job-B'`, MaxSpawnAttempts-1); err != nil {
 		t.Fatalf("set attempts: %v", err)
 	}
+
 	(&Reaper{Runtime: rt, gh: &fakeGH{body: `{"status":"queued"}`}}).recoverOrphans(t.Context(), time.Now())
 	if j := getJob(t, rt, "job-B"); j.Status != jobmodel.StatusFailed || j.FailureStage != "orphaned" {
 		t.Fatalf("want failed/orphaned, got %s/%s", j.Status, j.FailureStage)
@@ -135,10 +144,12 @@ func TestRequeueOrphaned_LosesToAWebhook(t *testing.T) {
 	if err := rt.Store.Job.BindRunnerInstance(t.Context(), "job-B", "i-ccc"); err != nil {
 		t.Fatalf("BindRunnerInstance: %v", err)
 	}
+
 	err := rt.Store.Job.RequeueOrphaned(t.Context(), "job-B", "i-bbb")
 	if !errors.Is(err, jobstore.ErrStatusConflict) {
 		t.Fatalf("want ErrStatusConflict, got %v", err)
 	}
+
 	if getJob(t, rt, "job-B").Status != jobmodel.StatusRunning {
 		t.Fatal("job with a runner was requeued")
 	}
@@ -152,6 +163,7 @@ func TestDeadHost_SparesAJobThatNeverRan(t *testing.T) {
 		if err := rt.Store.Instance.UpdateState(t.Context(), "i-bbb", instance.StateRunning, time.Now()); err != nil {
 			t.Fatalf("UpdateState: %v", err)
 		}
+
 		r := &Reaper{Runtime: rt, gh: &fakeGH{}}
 		inst := mustGetInstance(t, rt, "i-bbb")
 		if reap {
@@ -162,6 +174,7 @@ func TestDeadHost_SparesAJobThatNeverRan(t *testing.T) {
 		} else {
 			r.markLost(t.Context(), inst, deadState{StateName: "terminated"})
 		}
+
 		if j := getJob(t, rt, "job-B"); j.Status != jobmodel.StatusRunning {
 			t.Fatalf("reap=%v: want job left for the sweep, got %q", reap, j.Status)
 		}
@@ -187,14 +200,17 @@ func TestOrphan_SettledLateIsNotBilledUntilNow(t *testing.T) {
 				time.Now().UTC().Add(-40*day-time.Hour)); err != nil {
 				t.Fatal(err)
 			}
+
 			r := &Reaper{Runtime: rt, gh: &tc.gh}
 			if _, err := r.Tick(t.Context()); err != nil {
 				t.Fatal(err)
 			}
+
 			j := getJob(t, rt, "job-B")
 			if j.EstimatedCostUSD == nil || *j.EstimatedCostUSD < 0.49 || *j.EstimatedCostUSD > 0.51 {
 				t.Fatalf("one hour at $0.5 must cost $0.5, got %+v", j)
 			}
+
 			if tc.name == "completed" && (j.CompletedAt == nil || !j.CompletedAt.Equal(finished)) {
 				t.Fatalf("completed_at: got %v, want %v", j.CompletedAt, finished)
 			}

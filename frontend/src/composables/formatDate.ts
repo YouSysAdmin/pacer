@@ -57,7 +57,7 @@ export function formatTimeParts(
  * arithmetic too.
  *
  * PAST A WEEK it stops counting and gives the date. "just now" through
- * "6d ago" is an interval a reader holds in their head; beyond that the
+ * "6d ago" is an interval a reader holds in their head. Beyond that the
  * date is the more useful answer and the shorter one to read.
  */
 export function timeAgo(value?: string | null, empty = 'never'): string {

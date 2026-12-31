@@ -8,7 +8,7 @@
 // daily-grain - it doesn't change between 5 s ticks.
 //
 // The two halves answer different questions and say so on the tiles.
-// The queue tiles are a snapshot of right now; the outcome tiles cover
+// The queue tiles are a snapshot of right now. The outcome tiles cover
 // the month, and they are summed from the same timeseries the chart
 // draws so the two can never disagree about the same window.
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -61,7 +61,7 @@ const monthTotals = computed(() =>
 )
 
 // First day of the current month, in UTC, as YYYY-MM-DD. The stats
-// endpoint accepts both RFC3339 and date-only; date-only is read as
+// endpoint accepts both RFC3339 and date-only. Date-only is read as
 // UTC midnight.
 function firstOfMonthUTC(): string {
   const d = new Date()
@@ -166,7 +166,7 @@ function refreshAll() {
 let queueTimer: ReturnType<typeof setInterval> | undefined
 let slowTimer: ReturnType<typeof setInterval> | undefined
 
-// Both cadences re-read the scope on their next tick anyway; this
+// Both cadences re-read the scope on their next tick anyway. This
 // refreshes immediately so the page does not sit on the old project's
 // numbers for up to a minute.
 watch(() => scope.currentId, refreshAll)

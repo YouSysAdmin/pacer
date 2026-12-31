@@ -50,7 +50,7 @@ const notify = useNotificationStore()
 const scope = useScopeStore()
 
 const list = ref<JobRow[]>([])
-// Pagination envelope from GET /api/jobs. total drives the pager copy;
+// Pagination envelope from GET /api/jobs. total drives the pager copy,
 // limit/offset round-trip into the next request.
 const total = ref(0)
 const limit = ref(50)

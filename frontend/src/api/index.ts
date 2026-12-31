@@ -4,7 +4,7 @@
 
 // Per-resource API namespaces over the fetch wrapper in client.ts.
 // Response payloads are typed as the views need them - the backend
-// stays the source of truth; don't invent a full schema here.
+// stays the source of truth. Don't invent a full schema here.
 
 import { call } from './client'
 

@@ -103,7 +103,7 @@ async function copyRunsOn(p: Pool) {
   } catch {
     // A refused clipboard (insecure origin, missing permission) says
     // so, with the value in the message so it can be copied by hand.
-    notify.error(`Clipboard write failed; copy manually: ${s}`)
+    notify.error(`Clipboard write failed, copy manually: ${s}`)
   }
 }
 
@@ -112,7 +112,7 @@ async function remove(p: Pool) {
     title: 'Delete pool?',
     message:
       `Permanently delete pool "${p.name}" from ${projectName(p.project_id)}? Active jobs ` +
-      'must already be drained; the EC2 launch template will be best-effort cleaned up.',
+      'must already be drained, the EC2 launch template will be best-effort cleaned up.',
     confirmText: 'Delete',
     variant: 'danger',
   })

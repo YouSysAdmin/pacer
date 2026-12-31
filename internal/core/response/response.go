@@ -83,15 +83,15 @@ func Gone(c *fiber.Ctx, msg string) error {
 // FailedDependency is for a request we could not satisfy because an
 // upstream we depend on (GitHub) refused, permanently: a revoked App
 // installation, a repo the App can no longer see, a rejected runner
-// registration. The operator has to change something at GitHub; no
+// registration. The operator has to change something at GitHub, no
 // amount of retrying helps.
 //
 // Unlike Internal, the message IS echoed to the caller, and that is
 // the point. The only caller is the runner bootstrap script, holding
 // a per-job HMAC token, and the message it gets is the one that ends
 // up in the job's failure_log where an operator reads it. A bare 500
-// there means "go grep the server logs"; "Resource not accessible by
-// integration" means "your App lost access to that repo". Pass only
+// there means "go grep the server logs", while "Resource not accessible
+// by integration" means "your App lost access to that repo". Pass only
 // upstream-supplied text, never our own internal error strings.
 //
 // 424 rather than 502/503 on purpose: curl's --retry treats 5xx as
@@ -120,5 +120,6 @@ func Internal(c *fiber.Ctx, err error) error {
 			"client_ip", c.IP(),
 		)
 	}
+
 	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "internal server error"})
 }

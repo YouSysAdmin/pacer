@@ -54,12 +54,14 @@ type UserStore interface {
 type ProjectStore interface {
 	Get(ctx context.Context, id string) (*project.Project, error)
 	GetByName(ctx context.Context, name string) (*project.Project, error)
+
 	// GetByOrgName resolves an org-scoped project by GitHub org login.
 	// Used by webhook routing when a repo isn't bound to a project.
 	GetByOrgName(ctx context.Context, orgName string) (*project.Project, error)
 	Put(ctx context.Context, p *project.Project) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context) ([]*project.Project, error)
+
 	// ConcurrentRunnerCount totals active jobs across ALL pools in
 	// the project.
 	// Used to enforce the project-wide ceiling (Project.MaxConcurrentRunners).
@@ -76,10 +78,12 @@ type PoolStore interface {
 	List(ctx context.Context) ([]*pool.Pool, error)
 	ListByProject(ctx context.Context, projectID string) ([]*pool.Pool, error)
 	GetDefault(ctx context.Context, projectID string) (*pool.Pool, error)
+
 	// ConcurrentRunnerCount is the per-pool active-job counter the
 	// orchestrator's claim-time gate consults against
 	// Pool.MaxConcurrentRunners.
 	ConcurrentRunnerCount(ctx context.Context, poolID string) (int, error)
+
 	// ActiveJobCount additionally includes queued jobs. Used by the
 	// delete gate: a queued job whose pool_id gets NULLed can never be
 	// claimed (Claim joins pools), so deletion must be blocked while
@@ -103,47 +107,57 @@ type JobStore interface {
 	Put(ctx context.Context, j *job.Job) error
 	Get(ctx context.Context, id string) (*job.Job, error)
 	GetByGHJobID(ctx context.Context, ghJobID int64) (*job.Job, error)
+
 	// GetByInstanceID returns the pre-terminal job GitHub dispatched to
 	// this instance, which is the reaper's question when a host dies.
 	// Not the same as looking the job up through instances.job_id -
 	// see the store method.
 	GetByInstanceID(ctx context.Context, instanceID string) (*job.Job, error)
+
 	// Claim atomically pops the oldest queued job whose pool is not
 	// at capacity AND (if set) whose project-wide ceiling is not
 	// reached, stamps claim metadata, and returns the updated row.
 	// Returns (nil, nil) when no eligible job is available - caller
 	// backs off + polls.
 	Claim(ctx context.Context, now time.Time) (*job.Job, error)
+
 	// StampSpawn records the spawned EC2 instance ID, the sha256
 	// hash of the runner self-registration callback token, and the
 	// raw token cached for the bootstrap endpoint to return.
 	// ConsumeBootstrap clears the raw column on first read so the
 	// secret has at most single-use exposure.
 	StampSpawn(ctx context.Context, id, instanceID, callbackTokenHash, bootstrapToken string) error
+
 	// BindRunnerInstance records which machine GitHub dispatched the
 	// job to, alongside (not over) the instance launched for it.
 	// See the store method for why both are kept.
 	BindRunnerInstance(ctx context.Context, id, instanceID string) error
+
 	// ConsumeBootstrap atomically reads-and-clears the cached
 	// bootstrap token for the job stamped with this instance_id.
 	// Returns ErrBootstrapUnavailable when no valid row matches
 	// (already consumed, stale, missing, or no job left for the
 	// instance to serve).
 	ConsumeBootstrap(ctx context.Context, instanceID string, ttl time.Duration, now time.Time) (token, jobID string, err error)
+
 	// ListOrphaned returns in-flight jobs without a runner whose
 	// launched instance ended before cutoff.
 	ListOrphaned(ctx context.Context, cutoff time.Time, limit int) ([]*job.Job, error)
+
 	// RequeueOrphaned puts such a job back in the queue. Returns
 	// ErrStatusConflict when it stopped being an orphan meanwhile.
 	RequeueOrphaned(ctx context.Context, id, instanceID string) error
+
 	// MarkConcluded finalizes a job from GitHub's conclusion string.
 	MarkConcluded(ctx context.Context, id, conclusion string, now time.Time) error
+
 	// UpdatePayload overwrites jobs.payload with a newer webhook body.
 	// Used so the in_progress / completed workflow_job payloads - which
 	// carry the populated steps[] array - replace the queued-action
 	// snapshot stamped at enqueue time. Best-effort. Callers log and
 	// continue on error rather than fail the lifecycle transition.
 	UpdatePayload(ctx context.Context, id string, payload []byte) error
+
 	// UpdatePayloadIfRunning is the race-safe variant used by the
 	// detail-endpoint inline-refresh path. The conditional WHERE
 	// prevents the on-demand GitHub fetch from regressing a final
@@ -153,40 +167,49 @@ type JobStore interface {
 	MarkRunning(ctx context.Context, id, instanceID string, now time.Time) error
 	MarkCompleted(ctx context.Context, id string, now time.Time) error
 	MarkFailed(ctx context.Context, id, stage, message string, now time.Time) error
+
 	// MarkFailedWithLog is the bootstrap-error variant - attaches
 	// the captured user-data log so operators can see what blew up
 	// before the runner ever registered.
 	MarkFailedWithLog(ctx context.Context, id, stage, message, log string, now time.Time) error
+
 	// MarkCancelled is the user-initiated-cancellation variant of
 	// MarkFailed. GitHub reports conclusion=cancelled when the user
 	// aborts a run. The distinct status lets the UI separate "broke"
 	// from "user cancelled" without text parsing.
 	MarkCancelled(ctx context.Context, id, stage, message string, now time.Time) error
 	MarkReaped(ctx context.Context, id string, now time.Time) error
+
 	// Reschedule sends a job back to 'queued' with a backoff and bumped
 	// attempts counter. Used when capacity-class spawn failures should
 	// retry rather than fail the job.
 	Reschedule(ctx context.Context, id string, attempts int, nextRetryAt time.Time) error
 	ReclaimStale(ctx context.Context, cutoff time.Time) (int, error)
+
 	// List returns matching rows with FailureLog and Payload blanked -
 	// both are bulky and only the detail view renders them. Get by id
 	// when you need either.
 	List(ctx context.Context, f job.ListFilter) ([]*job.Job, error)
+
 	// Count returns the number of rows matching f, ignoring Limit
 	// and Offset. Powers the "X of Y" pager on the jobs page.
 	Count(ctx context.Context, f job.ListFilter) (int, error)
+
 	// StatusTimeseries returns one bucket per UTC calendar day with
 	// terminal-status counts (completed / failed / reaped). Powers
 	// the Overview page's success-vs-failed chart.
-	// projectID narrows to one project; empty means every project.
+	// projectID narrows to one project, empty means every project.
 	StatusTimeseries(ctx context.Context, from, to time.Time, projectID string) ([]job.DayBucket, error)
+
 	// ClearLogsOlderThan blanks failure_log on finished jobs older
 	// than cutoff and reports how many rows changed. The rows stay,
 	// so stats keep their history - see the store method.
 	ClearLogsOlderThan(ctx context.Context, cutoff time.Time) (int, error)
+
 	// AttachFailureLog records diagnostics without deciding the
 	// outcome, for a job whose result GitHub owns.
 	AttachFailureLog(ctx context.Context, id, stage, message, log string) error
+
 	// FinalizeCost recomputes a job's estimated_cost_usd after its
 	// instance has been marked terminated/reaped. The Mark{Completed,
 	// Failed,Reaped} stamps an early estimate using the webhook /
@@ -202,6 +225,7 @@ type InstanceStore interface {
 	Get(ctx context.Context, id string) (*instance.Instance, error)
 	UpdateState(ctx context.Context, id string, state instance.State, now time.Time) error
 	StampRegistration(ctx context.Context, id, instanceType, az string, ghRunnerID int64, now time.Time) error
+
 	// Touch is the reaper heartbeat: bumps last_seen_at on every
 	// instance the reaper just confirmed via DescribeInstances.
 	// Lets the UI distinguish "row is current" from "row hasn't been
@@ -217,6 +241,7 @@ type InstanceStore interface {
 type AuditStore interface {
 	Put(ctx context.Context, e *audit.Entry) error
 	List(ctx context.Context, f audit.ListFilter) ([]*audit.Entry, error)
+
 	// Count returns the total number of rows matching f (ignoring
 	// Limit + Offset) so paginated UIs can show "page X of N".
 	Count(ctx context.Context, f audit.ListFilter) (int, error)
@@ -227,14 +252,16 @@ type AuditStore interface {
 // Best-effort: cost is launch-time price * elapsed time. Jobs
 // whose pricing fetch failed at spawn contribute to JobsWithoutCost.
 type StatsStore interface {
-	// projectID narrows the window to one project (totals included);
+	// projectID narrows the window to one project (totals included),
 	// empty means every project.
 	Rollup(ctx context.Context, by stats.GroupBy, from, to time.Time, projectID string) (stats.Totals, []stats.Bucket, error)
+
 	// Queue is a snapshot of the jobs GitHub has not started yet.
 	Queue(ctx context.Context, now time.Time, projectID string) (stats.Queue, error)
+
 	// TopUsers returns the top-N GitHub senders by job count over
 	// terminal-state jobs in [from, to). Used by the stats page's
-	// "who runs the most CI" panel. projectID narrows to one project;
+	// "who runs the most CI" panel. projectID narrows to one project,
 	// empty means every project.
 	TopUsers(ctx context.Context, from, to time.Time, limit int, projectID string) ([]stats.UserBucket, error)
 }

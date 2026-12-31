@@ -16,11 +16,13 @@ func TestMigration_RepairsCostOfLateSettledJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+
+	defer func() { _ = s.Close() }()
 	db := s.DB()
 	if err := goose.DownTo(db, ".", 8); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := db.Exec(`
 		PRAGMA foreign_keys = off;
 		INSERT INTO jobs (id, gh_job_id, gh_run_id, repo_full_name, project_id, installation_id, status, instance_id, completed_at, estimated_cost_usd, payload) VALUES
@@ -36,14 +38,17 @@ func TestMigration_RepairsCostOfLateSettledJobs(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := goose.Up(db, "."); err != nil {
 		t.Fatal(err)
 	}
+
 	for id, want := range map[string]float64{"late": 0.5, "normal": 0.7, "alive": 0.8, "noprice": -1} {
 		var got float64
 		if err := db.QueryRow(`SELECT COALESCE(estimated_cost_usd, -1) FROM jobs WHERE id = ?`, id).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
+
 		if got < want-0.001 || got > want+0.001 {
 			t.Errorf("%s: cost %v, want %v", id, got, want)
 		}

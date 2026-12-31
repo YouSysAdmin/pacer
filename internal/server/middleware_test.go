@@ -39,14 +39,17 @@ func TestRequireAuth_InvalidTokenMessageIsFixed(t *testing.T) {
 		if hdr != "" {
 			req.Header.Set("Authorization", hdr)
 		}
+
 		resp, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode != 401 {
 			t.Fatalf("%s: want 401, got %d", name, resp.StatusCode)
 		}
+
 		if strings.Contains(string(body), "signature") || strings.Contains(string(body), "signing method") {
 			t.Fatalf("%s: JWT library text leaked: %s", name, body)
 		}
@@ -61,6 +64,7 @@ func TestSecurityHeaders_HSTSOnlyWithTLS(t *testing.T) {
 	if resp.Header.Get("Strict-Transport-Security") != "" {
 		t.Fatal("plain HTTP must not send HSTS")
 	}
+
 	if resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatal("baseline headers missing")
 	}
@@ -91,12 +95,14 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Get("/x", requireAuth(rt), func(c *fiber.Ctx) error {
 		u, _ := c.Locals(authdomain.UserLocalKey).(*usermodel.User)
 		if u == nil {
 			return c.SendStatus(500)
 		}
+
 		return c.SendString(u.Email)
 	})
 	mint := func(id, email string) string {
@@ -104,6 +110,7 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return tok
 	}
 
@@ -115,24 +122,28 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 	if resp.StatusCode != 200 || string(body) != "ok@example.com" {
 		t.Fatalf("cookie session: %d %s", resp.StatusCode, body)
 	}
+
 	// Bearer fallback.
 	req = httptest.NewRequest("GET", "/x", nil)
 	req.Header.Set("Authorization", "Bearer "+mint("u-ok", "ok@example.com"))
 	if resp, _ = app.Test(req); resp.StatusCode != 200 {
 		t.Fatalf("bearer session: %d", resp.StatusCode)
 	}
+
 	// Valid token for a disabled user.
 	req = httptest.NewRequest("GET", "/x", nil)
 	req.AddCookie(&http.Cookie{Name: authdomain.SessionCookie, Value: mint("u-off", "off@example.com")})
 	if resp, _ = app.Test(req); resp.StatusCode != 401 {
 		t.Fatalf("disabled user: want 401, got %d", resp.StatusCode)
 	}
+
 	// Valid token for a deleted user.
 	req = httptest.NewRequest("GET", "/x", nil)
 	req.AddCookie(&http.Cookie{Name: authdomain.SessionCookie, Value: mint("u-gone", "gone@example.com")})
 	if resp, _ = app.Test(req); resp.StatusCode != 401 {
 		t.Fatalf("missing user: want 401, got %d", resp.StatusCode)
 	}
+
 	// Expired token.
 	expired, _ := authenticator.CreateToken(secret, "u-ok", "ok@example.com", -time.Minute)
 	req = httptest.NewRequest("GET", "/x", nil)

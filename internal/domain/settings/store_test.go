@@ -23,22 +23,28 @@ func TestPutGet_RoundTrip(t *testing.T) {
 	if err := s.Put(ctx, settingsmodel.KeyBootstrapAPIToken, "deadbeef"); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
+
 	got, err := s.Get(ctx, settingsmodel.KeyBootstrapAPIToken)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if got == nil {
 		t.Fatalf("Get returned nil for key just inserted")
 	}
+
 	if got.Key != settingsmodel.KeyBootstrapAPIToken {
 		t.Errorf("Key: got %q, want %q", got.Key, settingsmodel.KeyBootstrapAPIToken)
 	}
+
 	if got.Value != "deadbeef" {
 		t.Errorf("Value: got %q, want %q", got.Value, "deadbeef")
 	}
+
 	if got.UpdatedAt.IsZero() {
 		t.Error("UpdatedAt zero: TEXT/TIMESTAMP scan failed silently")
 	}
+
 	if dur := time.Since(got.UpdatedAt); dur < 0 || dur > time.Minute {
 		t.Errorf("UpdatedAt drift: %v ago (round-trip should be < 1s)", dur)
 	}
@@ -50,6 +56,7 @@ func TestGet_Missing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get on missing row: want (nil, nil), got err=%v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("Get on missing row: want nil, got %+v", got)
 	}
@@ -62,10 +69,12 @@ func TestPut_Upsert(t *testing.T) {
 	if err := s.Put(ctx, settingsmodel.KeyBootstrapAPIToken, "first"); err != nil {
 		t.Fatalf("first Put: %v", err)
 	}
+
 	first, err := s.Get(ctx, settingsmodel.KeyBootstrapAPIToken)
 	if err != nil {
 		t.Fatalf("first Get: %v", err)
 	}
+
 	// Sleep a touch so UpdatedAt actually advances at second-precision
 	// even on fast machines.
 	time.Sleep(10 * time.Millisecond)
@@ -73,13 +82,16 @@ func TestPut_Upsert(t *testing.T) {
 	if err := s.Put(ctx, settingsmodel.KeyBootstrapAPIToken, "second"); err != nil {
 		t.Fatalf("second Put: %v", err)
 	}
+
 	second, err := s.Get(ctx, settingsmodel.KeyBootstrapAPIToken)
 	if err != nil {
 		t.Fatalf("second Get: %v", err)
 	}
+
 	if second.Value != "second" {
 		t.Errorf("upsert lost: got %q, want %q", second.Value, "second")
 	}
+
 	if !second.UpdatedAt.After(first.UpdatedAt) {
 		t.Errorf("UpdatedAt didn't advance: first=%v second=%v", first.UpdatedAt, second.UpdatedAt)
 	}
@@ -107,6 +119,7 @@ func TestParseTimestamp_LegacyFormats(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseTimestamp(%q): %v", tc.in, err)
 			}
+
 			if got.IsZero() {
 				t.Fatalf("parseTimestamp(%q) returned zero time", tc.in)
 			}

@@ -22,6 +22,7 @@ func TestBuild_NoneReturnsNil(t *testing.T) {
 		if cfg != nil || err != nil {
 			t.Fatalf("mode %q: %v %v", mode, cfg, err)
 		}
+
 		if (Config{Mode: mode}).Enabled() {
 			t.Fatalf("mode %q must not be enabled", mode)
 		}
@@ -42,6 +43,7 @@ func TestBuild_Rejections(t *testing.T) {
 			t.Errorf("%s: expected error", name)
 		}
 	}
+
 	_, err := Build(Config{Mode: "bogus"})
 	if err == nil || !strings.Contains(err.Error(), "bogus") {
 		t.Fatalf("unknown mode error should name the mode: %v", err)
@@ -54,13 +56,16 @@ func TestBuild_SelfSigned(t *testing.T) {
 		if err != nil || cfg == nil || len(cfg.Certificates) != 1 {
 			t.Fatalf("alg %q: %v %v", alg, cfg, err)
 		}
+
 		if cfg.MinVersion < tls.VersionTLS12 {
 			t.Fatalf("alg %q: weak MinVersion", alg)
 		}
+
 		leaf, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if !slices.Contains(leaf.DNSNames, "pacer.example.com") {
 			t.Fatalf("alg %q: fqdn missing from SANs %v", alg, leaf.DNSNames)
 		}
@@ -69,6 +74,7 @@ func TestBuild_SelfSigned(t *testing.T) {
 
 func pemCert(t *testing.T, cfg *tls.Config) []byte {
 	t.Helper()
+
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cfg.Certificates[0].Certificate[0]})
 }
 
@@ -78,6 +84,7 @@ func pemKey(t *testing.T, cfg *tls.Config) []byte {
 	if !ok {
 		t.Fatal("expected rsa key")
 	}
+
 	return pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(priv)})
 }
 
@@ -87,14 +94,17 @@ func TestBuild_ManualLoadsGeneratedPair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dir := t.TempDir()
 	certPath, keyPath := filepath.Join(dir, "c.pem"), filepath.Join(dir, "k.pem")
 	if err := os.WriteFile(certPath, pemCert(t, self), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(keyPath, pemKey(t, self), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	cfg, err := Build(Config{Mode: ModeManual, Cert: certPath, Key: keyPath})
 	if err != nil || cfg == nil || len(cfg.Certificates) != 1 {
 		t.Fatalf("%v %v", cfg, err)

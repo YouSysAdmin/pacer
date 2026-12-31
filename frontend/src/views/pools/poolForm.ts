@@ -221,7 +221,7 @@ export function buildHints(form: PoolForm): Record<string, string> {
     h.runner_version = `Runner version must be at most ${RUNNER_VERSION_MAX} characters`
   }
   if (form.user_data_extra && form.user_data_extra.length > USER_DATA_MAX) {
-    h.user_data_extra = `Extra user-data is too large (${form.user_data_extra.length} characters; limit is ${(USER_DATA_MAX / 1024).toFixed(0)} KiB)`
+    h.user_data_extra = `Extra user-data is too large (${form.user_data_extra.length} characters, limit is ${(USER_DATA_MAX / 1024).toFixed(0)} KiB)`
   }
   if (numericLt0(form.priority)) {
     h.priority = 'Priority must be 0 or greater'
@@ -241,7 +241,7 @@ export function buildHints(form: PoolForm): Record<string, string> {
   if (types.length === 0) {
     h.instance_types = 'Add at least one instance type'
   } else if (types.length > SLICE_MAX) {
-    h.instance_types = `Too many instance types (${types.length}); the limit is ${SLICE_MAX}`
+    h.instance_types = `Too many instance types (${types.length}), the limit is ${SLICE_MAX}`
   } else {
     for (const t of types) {
       if (t.length > INSTANCE_TYPE_MAX) {
@@ -251,16 +251,16 @@ export function buildHints(form: PoolForm): Record<string, string> {
     }
   }
   // Slice caps for subnets / SGs. Pattern validation per entry lives
-  // on IdListEditor; here we surface the count bounds.
+  // on IdListEditor, here we surface the count bounds.
   if (!form.subnet_ids || form.subnet_ids.length === 0) {
     h.subnet_ids = 'Add at least one subnet ID'
   } else if (form.subnet_ids.length > SLICE_MAX) {
-    h.subnet_ids = `Too many subnet IDs (${form.subnet_ids.length}); the limit is ${SLICE_MAX}`
+    h.subnet_ids = `Too many subnet IDs (${form.subnet_ids.length}), the limit is ${SLICE_MAX}`
   }
   if (!form.security_group_ids || form.security_group_ids.length === 0) {
     h.security_group_ids = 'Add at least one security group ID'
   } else if (form.security_group_ids.length > SLICE_MAX) {
-    h.security_group_ids = `Too many security group IDs (${form.security_group_ids.length}); the limit is ${SLICE_MAX}`
+    h.security_group_ids = `Too many security group IDs (${form.security_group_ids.length}), the limit is ${SLICE_MAX}`
   }
   if (form.iam_instance_profile && form.iam_instance_profile.length > IAM_PROFILE_MAX) {
     h.iam_instance_profile = `IAM instance profile name must be at most ${IAM_PROFILE_MAX} characters`
@@ -288,7 +288,7 @@ export function buildHints(form: PoolForm): Record<string, string> {
   }
   for (const k of Object.keys(form.tags || {})) {
     if (isReservedTagKey(k)) {
-      h.tags = 'Tag keys starting with "gha:" are reserved; pick a different prefix'
+      h.tags = 'Tag keys starting with "gha:" are reserved, pick a different prefix'
       break
     }
   }

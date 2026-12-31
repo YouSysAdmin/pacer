@@ -26,6 +26,7 @@ func TestIsCapacityErrorCode_ExactMatch(t *testing.T) {
 			t.Errorf("%s should be capacity", code)
 		}
 	}
+
 	// Permanent config errors must fail fast, not burn 12 retries.
 	for _, code := range []string{"UnsupportedOperation", "InvalidAMIID.NotFound", "UnauthorizedOperation", ""} {
 		if isCapacityErrorCode(code) {
@@ -38,12 +39,15 @@ func TestIsCapacityError_WrappedText(t *testing.T) {
 	if !isCapacityError(errors.New("api error InsufficientInstanceCapacity: no capacity")) {
 		t.Error("substring fallback should match embedded code")
 	}
+
 	if !isCapacityError(&fakeAPIError{code: "SpotMaxPriceTooLow", msg: "x"}) {
 		t.Error("typed smithy code should match")
 	}
+
 	if isCapacityError(&fakeAPIError{code: "UnsupportedOperation", msg: "arm64 AMI on x86 type"}) {
 		t.Error("UnsupportedOperation is permanent")
 	}
+
 	if isCapacityError(nil) {
 		t.Error("nil is not an error")
 	}
@@ -69,6 +73,7 @@ func TestOrchestratorSafeTick_RecoversPanic(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "orchestrator panic") {
 		t.Fatalf("want orchestrator panic error, got %v", err)
 	}
+
 	if msg, ok := rt.Health.Get(orchestratorHealthComponent); !ok || !strings.Contains(msg, "boom") {
 		t.Fatalf("health not set: %q %v", msg, ok)
 	}
@@ -82,6 +87,7 @@ func TestDetach_SurvivesParentCancel(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatal("detached ctx must not inherit cancellation")
 	}
+
 	if _, ok := ctx.Deadline(); !ok {
 		t.Fatal("detached ctx must carry a deadline")
 	}
@@ -97,9 +103,11 @@ func TestFleetClientToken_VariesPerClaimAndAttempt(t *testing.T) {
 	if a == b || a == c {
 		t.Fatalf("token must change with attempt or claim: %s %s %s", a, b, c)
 	}
+
 	if a != d {
 		t.Fatalf("token must be stable within a claim: %s %s", a, d)
 	}
+
 	if got := fleetClientToken(&job.Job{ID: "j"}); got != "j-0-0" {
 		t.Fatalf("nil ClaimedAt: %s", got)
 	}
@@ -111,10 +119,12 @@ func TestTick_CancelledDuringSpawn_RequeuesWithoutAttempt(t *testing.T) {
 	if err := rt.Store.Project.Put(ctx, &projectmodel.Project{ID: "p", Name: "p", Scope: "repo", Tags: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Pool.Put(ctx, &pool.Pool{ID: "po", ProjectID: "p", Name: "default", IsDefault: true,
 		AMIID: "ami-1", InstanceTypes: []string{"t3.small"}, SubnetIDs: []string{"s-1"}, MaxRuntimeMinutes: 60, MaxConcurrentRunners: 5}); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Job.Put(ctx, &job.Job{ID: "j", GHJobID: 1, GHRunID: 1, InstallationID: 1, RepoFullName: "o/r",
 		ProjectID: "p", PoolID: "po", Status: job.StatusQueued, Payload: []byte("{}")}); err != nil {
 		t.Fatal(err)
@@ -129,17 +139,20 @@ func TestTick_CancelledDuringSpawn_RequeuesWithoutAttempt(t *testing.T) {
 	if err != nil || j == nil {
 		t.Fatalf("claim: %v %v", j, err)
 	}
+
 	cancel()
 	spawnErr, exhausted := o.spawn(cctx, j)
 	if exhausted || spawnErr == nil || !errors.Is(spawnErr, context.Canceled) {
 		t.Fatalf("expected cancellation error from spawn, got %v %v", spawnErr, exhausted)
 	}
+
 	o.handleSpawnOutcome(cctx, j, spawnErr, exhausted)
 
 	got, err := rt.Store.Job.Get(ctx, "j")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got.Status != job.StatusQueued || got.Attempts != 0 {
 		t.Fatalf("want queued with 0 attempts, got %q/%d", got.Status, got.Attempts)
 	}
@@ -180,11 +193,13 @@ func TestPostLaunchTags_CarryNothingBootCritical(t *testing.T) {
 			t.Errorf("missing expected tag %q", want)
 		}
 	}
+
 	for k, v := range keys {
 		if strings.Contains(v, sc.callbackToken) || strings.Contains(v, sc.tokenHash) {
 			t.Errorf("tag %q leaks a per-job credential", k)
 		}
 	}
+
 	if _, ok := keys["gha:managed-by"]; ok {
 		t.Error("gha:managed-by must come from the launch template, not a post-launch call the spawn tolerates failing")
 	}

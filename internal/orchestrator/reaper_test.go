@@ -58,6 +58,7 @@ func (s *stubEC2) DescribeInstances(_ context.Context, in *ec2.DescribeInstances
 	if idx >= len(s.describeFns) {
 		return &ec2.DescribeInstancesOutput{}, nil
 	}
+
 	return s.describeFns[idx](in)
 }
 
@@ -66,6 +67,7 @@ func (s *stubEC2) TerminateInstances(_ context.Context, in *ec2.TerminateInstanc
 	if s.terminateFn == nil {
 		return &ec2.TerminateInstancesOutput{}, nil
 	}
+
 	return s.terminateFn(in)
 }
 
@@ -78,13 +80,16 @@ func TestSafeTick_RecoversPanic(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected non-nil err from recovered panic")
 	}
+
 	if !strings.Contains(err.Error(), "panic") || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err should mention panic+boom: %v", err)
 	}
+
 	msg, ok := rt.Health.Get(healthComponent)
 	if !ok {
 		t.Fatal("Health.reaper should be set after panic")
 	}
+
 	if !strings.Contains(msg, "panic") || !strings.Contains(msg, "boom") {
 		t.Fatalf("Health msg should mention panic+boom: %q", msg)
 	}
@@ -98,6 +103,7 @@ func TestSafeTick_PassesThroughError(t *testing.T) {
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("want sentinel, got %v", err)
 	}
+
 	if _, ok := rt.Health.Get(healthComponent); ok {
 		t.Fatal("Health.reaper must NOT be set on plain error (no panic)")
 	}
@@ -137,13 +143,16 @@ func TestCheckEC2HealthVia_DescribeError_SetsHealth(t *testing.T) {
 	if len(view.Dead) != 0 {
 		t.Fatalf("want empty dead map on describe failure, got %d", len(view.Dead))
 	}
+
 	if len(view.SeenAlive) != 0 {
 		t.Fatalf("want empty SeenAlive on describe failure, got %d", len(view.SeenAlive))
 	}
+
 	msg, ok := h.Get(healthComponent)
 	if !ok {
 		t.Fatal("Health.reaper should be set on describe failure")
 	}
+
 	if !strings.Contains(msg, "describe instances failed") {
 		t.Fatalf("Health msg unexpected: %q", msg)
 	}
@@ -184,9 +193,11 @@ func TestCheckEC2HealthVia_SuccessClearsHealth(t *testing.T) {
 	} else if d.StateName != string(ec2types.InstanceStateNameTerminated) {
 		t.Fatalf("dead state: want terminated, got %q", d.StateName)
 	}
+
 	if len(view.SeenAlive) != 0 {
 		t.Fatalf("dead instance must not appear in SeenAlive: %v", view.SeenAlive)
 	}
+
 	if _, ok := h.Get(healthComponent); ok {
 		t.Fatal("Health.reaper must be cleared after a successful describe")
 	}
@@ -229,16 +240,20 @@ func TestCheckEC2HealthVia_AliveInstance_GoesToSeenAlive(t *testing.T) {
 	if _, ok := view.Dead["i-dead"]; !ok {
 		t.Fatal("i-dead should be in Dead")
 	}
+
 	if len(view.SeenAlive) != 2 {
 		t.Fatalf("want 2 SeenAlive (running + pending), got %d: %v", len(view.SeenAlive), view.SeenAlive)
 	}
+
 	got := map[string]bool{}
 	for _, id := range view.SeenAlive {
 		got[id] = true
 	}
+
 	if !got["i-running"] || !got["i-pending"] {
 		t.Fatalf("SeenAlive missing one of running/pending: %v", view.SeenAlive)
 	}
+
 	if got["i-dead"] {
 		t.Fatal("dead instance must NOT be in SeenAlive (last_seen_at is handled via UpdateState)")
 	}
@@ -264,8 +279,9 @@ func TestCheckEC2HealthVia_NotFoundDoesNotSetHealth(t *testing.T) {
 	if _, ok := view.Dead["i-abc"]; !ok {
 		t.Fatal("NotFound should mark the instance lost")
 	}
+
 	if _, ok := h.Get(healthComponent); ok {
-		t.Fatal("NotFound is normal; Health.reaper must NOT be set")
+		t.Fatal("NotFound is normal, Health.reaper must NOT be set")
 	}
 }
 
@@ -286,6 +302,7 @@ func TestCheckEC2HealthVia_PartialNotFoundDoesPartialRetry(t *testing.T) {
 				if len(in.InstanceIds) != 1 || in.InstanceIds[0] != "i-alive" {
 					t.Errorf("retry should ask only for i-alive, got %v", in.InstanceIds)
 				}
+
 				return &ec2.DescribeInstancesOutput{
 					Reservations: []ec2types.Reservation{{
 						Instances: []ec2types.Instance{{
@@ -305,12 +322,15 @@ func TestCheckEC2HealthVia_PartialNotFoundDoesPartialRetry(t *testing.T) {
 	if _, ok := view.Dead["i-missing"]; !ok {
 		t.Error("i-missing should be in dead map")
 	}
+
 	if _, ok := view.Dead["i-alive"]; !ok {
 		t.Error("i-alive should be in dead map (state=terminated)")
 	}
+
 	if stub.describeCalls != 2 {
 		t.Errorf("want 2 describe calls (initial + retry), got %d", stub.describeCalls)
 	}
+
 	if _, ok := h.Get(healthComponent); ok {
 		t.Error("Health.reaper must be cleared after successful retry")
 	}
@@ -327,6 +347,7 @@ func TestCheckEC2HealthVia_EmptyInputNoCalls(t *testing.T) {
 	if len(view.Dead) != 0 || len(view.SeenAlive) != 0 {
 		t.Fatalf("empty input: want empty view, got dead=%d alive=%d", len(view.Dead), len(view.SeenAlive))
 	}
+
 	if stub.describeCalls != 0 {
 		t.Fatalf("empty input must not call DescribeInstances, got %d calls", stub.describeCalls)
 	}
@@ -352,10 +373,12 @@ func TestTerminateLostVia_TerminatesStoppedOnly(t *testing.T) {
 		if got != tc.wantTerminate {
 			t.Fatalf("state %q: attempted=%v, want %v", tc.state, got, tc.wantTerminate)
 		}
+
 		wantCalls := 0
 		if tc.wantTerminate {
 			wantCalls = 1
 		}
+
 		if stub.terminateCalls != wantCalls {
 			t.Fatalf("state %q: terminate calls=%d, want %d", tc.state, stub.terminateCalls, wantCalls)
 		}
@@ -375,6 +398,7 @@ func TestTerminateLostVia_TerminateFailureStillReported(t *testing.T) {
 	}) {
 		t.Fatal("terminate attempt should be reported despite the AWS error")
 	}
+
 	if stub.terminateCalls != 1 {
 		t.Fatalf("terminate calls=%d, want 1", stub.terminateCalls)
 	}
@@ -398,7 +422,9 @@ func (s *blockingInstanceStore) ListAlive(context.Context) ([]*instance.Instance
 			break
 		}
 	}
+
 	time.Sleep(20 * time.Millisecond)
+
 	return nil, nil
 }
 
@@ -415,6 +441,7 @@ func TestReaper_Tick_Serialized(t *testing.T) {
 			_, _ = r.Tick(t.Context())
 		})
 	}
+
 	wg.Wait()
 	if got := fake.maxInFlight.Load(); got != 1 {
 		t.Fatalf("max concurrent sweeps: want 1, got %d", got)
@@ -439,6 +466,7 @@ func seedCrossedPair(t *testing.T, rt *env.Runtime) {
 	}); err != nil {
 		t.Fatalf("Project.Put: %v", err)
 	}
+
 	if err := rt.Store.Pool.Put(ctx, &poolmodel.Pool{
 		ID: "po-1", ProjectID: "p-1", Name: "default", IsDefault: true, AMIID: "ami-1",
 		InstanceTypes: []string{"t3.small"}, SubnetIDs: []string{"s-1"},
@@ -446,6 +474,7 @@ func seedCrossedPair(t *testing.T, rt *env.Runtime) {
 	}); err != nil {
 		t.Fatalf("Pool.Put: %v", err)
 	}
+
 	for _, tc := range []struct{ job, spawnedOn, ranOn string }{
 		{"job-A", "i-aaa", "i-bbb"},
 		{"job-B", "i-bbb", "i-aaa"},
@@ -457,15 +486,19 @@ func seedCrossedPair(t *testing.T, rt *env.Runtime) {
 		}); err != nil {
 			t.Fatalf("Job.Put %s: %v", tc.job, err)
 		}
+
 		if err := rt.Store.Job.StampSpawn(ctx, tc.job, tc.spawnedOn, "h-"+tc.job, "tok"); err != nil {
 			t.Fatalf("StampSpawn %s: %v", tc.job, err)
 		}
+
 		if err := rt.Store.Job.MarkRunning(ctx, tc.job, tc.spawnedOn, time.Now().UTC()); err != nil {
 			t.Fatalf("MarkRunning %s: %v", tc.job, err)
 		}
+
 		if err := rt.Store.Job.BindRunnerInstance(ctx, tc.job, tc.ranOn); err != nil {
 			t.Fatalf("BindRunnerInstance %s: %v", tc.job, err)
 		}
+
 		if err := rt.Store.Instance.Put(ctx, &instance.Instance{
 			ID: tc.spawnedOn, JobID: tc.job, ProjectID: "p-1", PoolID: "po-1",
 			State: instance.StateRunning, LaunchedAt: time.Now().UTC(),
@@ -490,6 +523,7 @@ func TestMarkLost_FailsTheJobOnTheHost_NotTheOneLaunchedForIt(t *testing.T) {
 	if err != nil || inst == nil {
 		t.Fatalf("Instance.Get: %v", err)
 	}
+
 	r.markLost(ctx, inst, deadState{
 		StateName:       "shutting-down",
 		StateReasonCode: "Client.InstanceInitiatedShutdown",
@@ -500,10 +534,12 @@ func TestMarkLost_FailsTheJobOnTheHost_NotTheOneLaunchedForIt(t *testing.T) {
 	if a.Status != jobmodel.StatusRunning {
 		t.Fatalf("job-A runs on i-bbb and must be untouched, got %q (%s)", a.Status, a.FailureMessage)
 	}
+
 	b, _ := rt.Store.Job.Get(ctx, "job-B")
 	if b.Status != jobmodel.StatusFailed {
 		t.Fatalf("job-B was on the dead host and must fail, got %q", b.Status)
 	}
+
 	if b.FailureStage != "ec2" {
 		t.Fatalf("job-B failure stage: want ec2, got %q", b.FailureStage)
 	}
@@ -521,6 +557,7 @@ func TestMaybeReap_ReapsTheJobOnTheHost_NotTheOneLaunchedForIt(t *testing.T) {
 		time.Now().UTC().Add(-3*time.Hour)); err != nil {
 		t.Fatalf("age instance: %v", err)
 	}
+
 	r := &Reaper{Runtime: rt}
 	if err := r.reapVia(ctx, &stubEC2{}, mustGetInstance(t, rt, "i-aaa")); err != nil {
 		t.Fatalf("reapVia: %v", err)
@@ -530,6 +567,7 @@ func TestMaybeReap_ReapsTheJobOnTheHost_NotTheOneLaunchedForIt(t *testing.T) {
 	if a.Status != jobmodel.StatusRunning {
 		t.Fatalf("job-A runs on i-bbb and must be untouched, got %q", a.Status)
 	}
+
 	b, _ := rt.Store.Job.Get(ctx, "job-B")
 	if b.Status != jobmodel.StatusReaped {
 		t.Fatalf("job-B was on the reaped host, got %q", b.Status)
@@ -542,5 +580,6 @@ func mustGetInstance(t *testing.T, rt *env.Runtime, id string) *instance.Instanc
 	if err != nil || i == nil {
 		t.Fatalf("Instance.Get %s: %v", id, err)
 	}
+
 	return i
 }

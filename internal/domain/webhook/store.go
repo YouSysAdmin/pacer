@@ -43,12 +43,15 @@ func (s *Store) DeleteOlderThan(ctx context.Context, cutoff time.Time) (int, err
 	if err != nil {
 		return 0, err
 	}
+
 	n, _ := res.RowsAffected()
+
 	return int(n), nil
 }
 
 // Delete removes one delivery row. A missing row is not an error.
 func (s *Store) Delete(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE id = ?`, id)
+
 	return err
 }

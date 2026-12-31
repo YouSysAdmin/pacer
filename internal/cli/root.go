@@ -16,8 +16,9 @@ func NewRoot() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: false,
 	}
-	root.PersistentFlags().String("config", "", "config file path (yaml); defaults to ./pacer.yaml")
+	root.PersistentFlags().String("config", "", "config file path (yaml), defaults to ./pacer.yaml")
 	root.AddCommand(newServeCmd())
 	root.AddCommand(newVersionCmd())
+
 	return root
 }

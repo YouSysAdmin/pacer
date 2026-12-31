@@ -89,6 +89,7 @@ type TopUsersResponse struct {
 // Queue is a snapshot of the jobs GitHub has not started yet.
 type Queue struct {
 	Waiting int64 `json:"waiting"`
+
 	// Oldest is the job that has waited longest, nil when none waits.
 	Oldest *WaitingJob `json:"oldest"`
 }

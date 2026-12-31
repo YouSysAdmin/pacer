@@ -70,6 +70,7 @@ func Run(ctx context.Context, c API, h *health.Health) []Result {
 		r := fn(ctx, c)
 		results = append(results, r)
 	}
+
 	if h != nil {
 		if msg := summarizeFailures(results); msg != "" {
 			h.Set(healthComponent, msg)
@@ -77,6 +78,7 @@ func Run(ctx context.Context, c API, h *health.Health) []Result {
 			h.Clear(healthComponent)
 		}
 	}
+
 	return results
 }
 
@@ -86,6 +88,7 @@ func describeInstancesCheck(ctx context.Context, c API) Result {
 		DryRun:     aws.Bool(true),
 		MaxResults: aws.Int32(5),
 	})
+
 	return interpretDryRun(action, err)
 }
 
@@ -104,10 +107,12 @@ func interpretDryRun(action string, err error) Result {
 		// endpoint can't silently pass preflight.
 		return Result{Action: action, OK: false, Reason: "no response (DryRun did not reach AWS)"}
 	}
+
 	ae, ok := errors.AsType[smithy.APIError](err)
 	if !ok {
 		return Result{Action: action, OK: false, Reason: fmt.Sprintf("non-API error: %v", err)}
 	}
+
 	switch ae.ErrorCode() {
 	case "DryRunOperation":
 		return Result{Action: action, OK: true}
@@ -125,9 +130,11 @@ func summarizeFailures(rs []Result) string {
 			failed = append(failed, r.Action)
 		}
 	}
+
 	if len(failed) == 0 {
 		return ""
 	}
+
 	return "missing perms: " + joinComma(failed)
 }
 
@@ -137,8 +144,10 @@ func joinComma(xs []string) string {
 		if i > 0 {
 			out.WriteString(", ")
 		}
+
 		out.WriteString(x)
 	}
+
 	return out.String()
 }
 
@@ -150,11 +159,13 @@ func LogResults(log *slog.Logger, results []Result) {
 	if log == nil {
 		log = slog.Default()
 	}
+
 	for _, r := range results {
 		if r.OK {
 			log.Info("preflight: ok", "action", r.Action)
 			continue
 		}
+
 		log.Error("preflight: failed", "action", r.Action, "reason", r.Reason)
 	}
 }

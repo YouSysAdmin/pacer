@@ -36,6 +36,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	insertProject(t, db, f.projectID, "proj", 0, false)
 	insertPool(t, db, f.poolID, f.projectID, "default", 5, false)
+
 	return f
 }
 
@@ -52,15 +53,19 @@ func TestJob_Claim_PicksOldestQueued(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got == nil {
 		t.Fatal("expected to claim a job, got nil")
 	}
+
 	if got.ID != "job-old" {
 		t.Fatalf("expected job-old, got %q", got.ID)
 	}
+
 	if got.Status != jobmodel.StatusClaimed {
 		t.Fatalf("expected status claimed, got %q", got.Status)
 	}
+
 	if got.ClaimedAt == nil {
 		t.Fatal("ClaimedAt should be set after Claim")
 	}
@@ -72,6 +77,7 @@ func TestJob_Claim_NothingToClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("expected nil on empty queue, got %v", got)
 	}
@@ -84,12 +90,14 @@ func TestJob_Claim_SkipsRowsBeyondPoolCap(t *testing.T) {
 	for i := range 5 {
 		mustPut(t, f, idN("running", i), jobmodel.StatusRunning, now.Add(-time.Hour), nil, 0)
 	}
+
 	mustPut(t, f, "queued-blocked", jobmodel.StatusQueued, now, nil, 0)
 
 	got, err := f.store.Claim(t.Context(), now.Add(time.Second))
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("expected nil (pool at cap), got job %q", got.ID)
 	}
@@ -99,10 +107,12 @@ func TestJob_Claim_SkipsRowsBeyondPoolCap(t *testing.T) {
 		`UPDATE jobs SET status='completed' WHERE id=?`, idN("running", 0)); err != nil {
 		t.Fatalf("free a slot: %v", err)
 	}
+
 	got, err = f.store.Claim(t.Context(), now.Add(time.Second))
 	if err != nil {
 		t.Fatalf("Claim after free: %v", err)
 	}
+
 	if got == nil || got.ID != "queued-blocked" {
 		t.Fatalf("expected queued-blocked, got %v", got)
 	}
@@ -126,6 +136,7 @@ func TestJob_Claim_RespectsProjectCeiling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("project ceiling should block claim, got %q", got.ID)
 	}
@@ -135,10 +146,12 @@ func TestJob_Claim_RespectsProjectCeiling(t *testing.T) {
 		`UPDATE projects SET max_concurrent_runners=0 WHERE id=?`, f.projectID); err != nil {
 		t.Fatalf("relax project: %v", err)
 	}
+
 	got, err = f.store.Claim(ctx, now.Add(time.Second))
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got == nil || got.ID != "blocked" {
 		t.Fatalf("expected blocked to be claimed after relax, got %v", got)
 	}
@@ -164,6 +177,7 @@ func TestJob_Claim_RespectsRepoCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got != nil {
 		t.Fatalf("repo cap should block claim, got %q", got.ID)
 	}
@@ -173,10 +187,12 @@ func TestJob_Claim_RespectsRepoCap(t *testing.T) {
 		`UPDATE repos SET max_concurrent_runners=0 WHERE full_name='octocat/hello-world'`); err != nil {
 		t.Fatalf("relax repo: %v", err)
 	}
+
 	got, err = f.store.Claim(ctx, now.Add(time.Second))
 	if err != nil {
 		t.Fatalf("Claim after relax: %v", err)
 	}
+
 	if got == nil || got.ID != "blocked" {
 		t.Fatalf("expected blocked to be claimed after relax, got %v", got)
 	}
@@ -200,6 +216,7 @@ func TestJob_Claim_NullRepoCapDoesNotBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got == nil || got.ID != "ready" {
 		t.Fatalf("NULL repo cap must not block claim, got %v", got)
 	}
@@ -215,6 +232,7 @@ func TestJob_FinalizeCost_NoOpWithoutTerminatedAt(t *testing.T) {
 		`UPDATE jobs SET instance_id='i-1', estimated_cost_usd=0.42 WHERE id='j-1'`); err != nil {
 		t.Fatalf("stamp cost: %v", err)
 	}
+
 	// Instance exists with a price but no terminated_at yet.
 	if _, err := f.db.ExecContext(ctx, `
 		INSERT INTO instances (id, job_id, project_id, pool_id, state, spot, price_per_hour, launched_at)
@@ -226,6 +244,7 @@ func TestJob_FinalizeCost_NoOpWithoutTerminatedAt(t *testing.T) {
 	if err := f.store.FinalizeCost(ctx, "i-1"); err != nil {
 		t.Fatalf("FinalizeCost: %v", err)
 	}
+
 	j, _ := f.store.Get(ctx, "j-1")
 	if j.EstimatedCostUSD == nil || *j.EstimatedCostUSD != 0.42 {
 		t.Fatalf("cost clobbered: want 0.42 untouched, got %v", j.EstimatedCostUSD)
@@ -236,13 +255,16 @@ func TestJob_FinalizeCost_NoOpWithoutTerminatedAt(t *testing.T) {
 		`UPDATE instances SET terminated_at=? WHERE id='i-1'`, now); err != nil {
 		t.Fatalf("stamp terminated_at: %v", err)
 	}
+
 	if err := f.store.FinalizeCost(ctx, "i-1"); err != nil {
 		t.Fatalf("FinalizeCost after terminate: %v", err)
 	}
+
 	j, _ = f.store.Get(ctx, "j-1")
 	if j.EstimatedCostUSD == nil {
 		t.Fatal("cost should be recomputed once terminated_at is set")
 	}
+
 	// ~1h at 0.5/h = ~0.5, generous tolerance for the substr-second slicing.
 	if *j.EstimatedCostUSD < 0.4 || *j.EstimatedCostUSD > 0.6 {
 		t.Fatalf("recomputed cost out of range: %v", *j.EstimatedCostUSD)
@@ -259,6 +281,7 @@ func TestJob_FinalizeCost_NoOpWithoutPrice(t *testing.T) {
 		`UPDATE jobs SET instance_id='i-1', estimated_cost_usd=0.42 WHERE id='j-1'`); err != nil {
 		t.Fatalf("stamp cost: %v", err)
 	}
+
 	// Terminated but the spawn-time pricing fetch failed (price NULL).
 	if _, err := f.db.ExecContext(ctx, `
 		INSERT INTO instances (id, job_id, project_id, pool_id, state, spot, price_per_hour, launched_at, terminated_at)
@@ -270,6 +293,7 @@ func TestJob_FinalizeCost_NoOpWithoutPrice(t *testing.T) {
 	if err := f.store.FinalizeCost(ctx, "i-1"); err != nil {
 		t.Fatalf("FinalizeCost: %v", err)
 	}
+
 	j, _ := f.store.Get(ctx, "j-1")
 	if j.EstimatedCostUSD == nil || *j.EstimatedCostUSD != 0.42 {
 		t.Fatalf("cost clobbered: want 0.42 untouched, got %v", j.EstimatedCostUSD)
@@ -286,12 +310,14 @@ func TestJob_Claim_SkipsDisabledProjectAndPool(t *testing.T) {
 			`UPDATE projects SET disabled=1 WHERE id=?`, f.projectID); err != nil {
 			t.Fatalf("disable project: %v", err)
 		}
+
 		mustPut(t, f, "j1", jobmodel.StatusQueued, now, nil, 0)
 
 		got, err := f.store.Claim(ctx, now.Add(time.Second))
 		if err != nil {
 			t.Fatalf("Claim: %v", err)
 		}
+
 		if got != nil {
 			t.Fatalf("disabled project should block claim, got %q", got.ID)
 		}
@@ -303,12 +329,14 @@ func TestJob_Claim_SkipsDisabledProjectAndPool(t *testing.T) {
 			`UPDATE pools SET disabled=1 WHERE id=?`, f.poolID); err != nil {
 			t.Fatalf("disable pool: %v", err)
 		}
+
 		mustPut(t, f, "j1", jobmodel.StatusQueued, now, nil, 0)
 
 		got, err := f.store.Claim(ctx, now.Add(time.Second))
 		if err != nil {
 			t.Fatalf("Claim: %v", err)
 		}
+
 		if got != nil {
 			t.Fatalf("disabled pool should block claim, got %q", got.ID)
 		}
@@ -329,6 +357,7 @@ func TestJob_Claim_NextRetryAtGatesClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got == nil || got.ID != "ready" {
 		t.Fatalf("expected ready, got %v", got)
 	}
@@ -338,6 +367,7 @@ func TestJob_Claim_NextRetryAtGatesClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got == nil || got.ID != "rescheduled" {
 		t.Fatalf("expected rescheduled, got %v", got)
 	}
@@ -363,15 +393,19 @@ func TestJob_Reschedule_FlipsBackToQueued(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if got.Status != jobmodel.StatusQueued {
 		t.Fatalf("status: want queued, got %q", got.Status)
 	}
+
 	if got.Attempts != 1 {
 		t.Fatalf("Attempts: want 1, got %d", got.Attempts)
 	}
+
 	if got.NextRetryAt == nil || !got.NextRetryAt.Equal(retryAt) {
 		t.Fatalf("NextRetryAt: want %v, got %v", retryAt, got.NextRetryAt)
 	}
+
 	if got.ClaimedAt != nil {
 		t.Fatalf("ClaimedAt should clear on reschedule, got %v", got.ClaimedAt)
 	}
@@ -390,6 +424,7 @@ func TestJob_UpdatePayloadIfRunning_OnlyUpdatesRunningRows(t *testing.T) {
 	if err := f.store.UpdatePayloadIfRunning(ctx, "j-run", fresh); err != nil {
 		t.Fatalf("UpdatePayloadIfRunning(running): %v", err)
 	}
+
 	if err := f.store.UpdatePayloadIfRunning(ctx, "j-done", fresh); err != nil {
 		// Zero rows affected isn't an error - the WHERE just skipped.
 		t.Fatalf("UpdatePayloadIfRunning(completed): %v", err)
@@ -399,6 +434,7 @@ func TestJob_UpdatePayloadIfRunning_OnlyUpdatesRunningRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get(j-run): %v", err)
 	}
+
 	if string(gotRun.Payload) != string(fresh) {
 		t.Fatalf("running row should have new payload, got %q", string(gotRun.Payload))
 	}
@@ -407,6 +443,7 @@ func TestJob_UpdatePayloadIfRunning_OnlyUpdatesRunningRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get(j-done): %v", err)
 	}
+
 	if string(gotDone.Payload) == string(fresh) {
 		t.Fatalf("completed row payload should NOT have been overwritten, got %q", string(gotDone.Payload))
 	}
@@ -426,6 +463,7 @@ func TestJob_ListCountPaginate_Consistent(t *testing.T) {
 	for i := range 6 {
 		mustPut(t, f, "c-"+idN("", i), jobmodel.StatusCompleted, base.Add(time.Duration(i)*time.Second), nil, 0)
 	}
+
 	for i := range 4 {
 		mustPut(t, f, "f-"+idN("", i), jobmodel.StatusFailed, base.Add(time.Duration(i+6)*time.Second), nil, 0)
 	}
@@ -436,6 +474,7 @@ func TestJob_ListCountPaginate_Consistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Count: %v", err)
 	}
+
 	if n != 6 {
 		t.Fatalf("Count: want 6, got %d", n)
 	}
@@ -445,14 +484,17 @@ func TestJob_ListCountPaginate_Consistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List page 1: %v", err)
 	}
+
 	page2, err := f.store.List(ctx, jobmodel.ListFilter{Status: filt.Status, Limit: 4, Offset: 4})
 	if err != nil {
 		t.Fatalf("List page 2: %v", err)
 	}
+
 	if len(page1)+len(page2) != n {
 		t.Fatalf("pagination drift: page1=%d + page2=%d != count=%d",
 			len(page1), len(page2), n)
 	}
+
 	seen := map[string]bool{}
 	for _, j := range page1 {
 		seen[j.ID] = true
@@ -460,10 +502,12 @@ func TestJob_ListCountPaginate_Consistent(t *testing.T) {
 			t.Errorf("filter leak on page1: %s status=%s", j.ID, j.Status)
 		}
 	}
+
 	for _, j := range page2 {
 		if seen[j.ID] {
 			t.Errorf("duplicate across pages: %s", j.ID)
 		}
+
 		if j.Status != jobmodel.StatusCompleted {
 			t.Errorf("filter leak on page2: %s status=%s", j.ID, j.Status)
 		}
@@ -474,6 +518,7 @@ func TestJob_ListCountPaginate_Consistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List past end: %v", err)
 	}
+
 	if len(tail) != 0 {
 		t.Fatalf("past-end list: want 0, got %d", len(tail))
 	}
@@ -483,6 +528,7 @@ func TestJob_ListCountPaginate_Consistent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Count(all): %v", err)
 	}
+
 	if all != 10 {
 		t.Fatalf("Count(all): want 10, got %d", all)
 	}
@@ -521,6 +567,7 @@ func insertProject(t *testing.T, db *sql.DB, id, name string, ceiling int, disab
 	if disabled {
 		d = 1
 	}
+
 	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO projects (id, name, max_concurrent_runners, tags, scope, org_name, runner_group_id, disabled)
 		VALUES (?, ?, ?, '{}', 'repo', '', 0, ?)`,
@@ -536,6 +583,7 @@ func insertPool(t *testing.T, db *sql.DB, id, projectID, name string, cap int, d
 	if disabled {
 		d = 1
 	}
+
 	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO pools (
 			id, project_id, name, is_default, priority,
@@ -569,9 +617,11 @@ func TestJob_ReclaimStale_RequeuesOnlyStaleUnstampedClaims(t *testing.T) {
 			t.Fatalf("setup Claim: %v %v", j, err)
 		}
 	}
+
 	if err := f.store.StampSpawn(ctx, "stale-stamped", "i-1", "hash", "boot"); err != nil {
 		t.Fatal(err)
 	}
+
 	old := now.Add(-20 * time.Minute)
 	for _, id := range []string{"stale-free", "stale-stamped"} {
 		if _, err := f.db.ExecContext(ctx, `UPDATE jobs SET claimed_at = ? WHERE id = ?`, old, id); err != nil {
@@ -583,9 +633,11 @@ func TestJob_ReclaimStale_RequeuesOnlyStaleUnstampedClaims(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReclaimStale: %v", err)
 	}
+
 	if n != 1 {
 		t.Fatalf("want 1 reclaimed, got %d", n)
 	}
+
 	want := map[string]jobmodel.Status{
 		"stale-free":    jobmodel.StatusQueued,
 		"stale-stamped": jobmodel.StatusClaimed,
@@ -596,10 +648,12 @@ func TestJob_ReclaimStale_RequeuesOnlyStaleUnstampedClaims(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if got.Status != st {
 			t.Errorf("%s: want %q, got %q", id, st, got.Status)
 		}
 	}
+
 	// The requeued job is claimable again.
 	if j, err := f.store.Claim(ctx, now); err != nil || j == nil || j.ID != "stale-free" {
 		t.Fatalf("re-Claim: %v %v", j, err)
@@ -625,6 +679,7 @@ func TestJob_MarkTransitions_AtomicStatusGates(t *testing.T) {
 	if err := f.store.MarkRunning(ctx, "r1", "i-1", now); err != nil {
 		t.Fatalf("first MarkRunning: %v", err)
 	}
+
 	if err := f.store.MarkRunning(ctx, "r1", "i-1", now); !errors.Is(err, ErrStatusConflict) {
 		t.Fatalf("second MarkRunning: want ErrStatusConflict, got %v", err)
 	}
@@ -634,6 +689,7 @@ func TestJob_MarkTransitions_AtomicStatusGates(t *testing.T) {
 	if err := f.store.MarkReaped(ctx, "t1", now); err != nil {
 		t.Fatal(err)
 	}
+
 	for name, fn := range map[string]func() error{
 		"completed": func() error { return f.store.MarkCompleted(ctx, "t1", now) },
 		"failed":    func() error { return f.store.MarkFailed(ctx, "t1", "github", "x", now) },
@@ -645,6 +701,7 @@ func TestJob_MarkTransitions_AtomicStatusGates(t *testing.T) {
 			t.Errorf("%s on reaped row: want ErrStatusConflict, got %v", name, err)
 		}
 	}
+
 	got, _ := f.store.Get(ctx, "t1")
 	if got.Status != jobmodel.StatusReaped {
 		t.Fatalf("reaped row was overwritten: %q", got.Status)
@@ -669,15 +726,19 @@ func TestJob_NonUTCTimes_NormalizedBeforeCompare(t *testing.T) {
 	if j, err := f.store.Claim(ctx, nowLocal); err != nil || j == nil {
 		t.Fatalf("Claim: %v %v", j, err)
 	}
+
 	if err := f.store.Reschedule(ctx, "j1", 1, nowLocal.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
+
 	if j, _ := f.store.Claim(ctx, nowLocal.UTC()); j != nil {
 		t.Fatal("job in backoff must not be claimable")
 	}
+
 	if j, err := f.store.Claim(ctx, nowLocal.Add(11*time.Minute)); err != nil || j == nil {
 		t.Fatalf("after backoff Claim: %v %v", j, err)
 	}
+
 	got, _ := f.store.Get(ctx, "j1")
 	if got.QueuedAt.Location() != time.UTC {
 		t.Fatalf("queued_at not stored as UTC: %v", got.QueuedAt)
@@ -692,18 +753,22 @@ func TestJob_MarkReaped_DoesNotOverwriteWebhookFinalizedRow(t *testing.T) {
 	if err := f.store.MarkCompleted(ctx, "r1", now); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := f.store.MarkReaped(ctx, "r1", now.Add(time.Hour)); !errors.Is(err, ErrStatusConflict) {
 		t.Fatalf("want ErrStatusConflict, got %v", err)
 	}
+
 	got, _ := f.store.Get(ctx, "r1")
 	if got.Status != jobmodel.StatusCompleted {
 		t.Fatalf("status overwritten: %q", got.Status)
 	}
+
 	// A running job is still reapable.
 	mustPut(t, f, "r2", jobmodel.StatusQueued, now, nil, 0)
 	if err := f.store.MarkRunning(ctx, "r2", "i-1", now); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := f.store.MarkReaped(ctx, "r2", now); err != nil {
 		t.Fatalf("reap running: %v", err)
 	}
@@ -729,6 +794,7 @@ func TestJob_Claim_NegativeRepoCapDoesNotWedgeTheQueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got == nil || got.ID != "ready" {
 		t.Fatalf("negative repo cap must not block claim, got %v", got)
 	}
@@ -747,6 +813,7 @@ func TestJob_Claim_NegativeProjectCeilingDoesNotWedgeTheQueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
+
 	if got == nil || got.ID != "ready" {
 		t.Fatalf("negative project ceiling must not block claim, got %v", got)
 	}
@@ -762,6 +829,7 @@ func TestJob_Reschedule_ClearsBootstrapToken(t *testing.T) {
 	if err != nil || claimed == nil {
 		t.Fatalf("setup Claim: %v %v", claimed, err)
 	}
+
 	if err := f.store.StampSpawn(ctx, claimed.ID, "i-abc", "hash", "raw-token"); err != nil {
 		t.Fatalf("StampSpawn: %v", err)
 	}
@@ -777,9 +845,11 @@ func TestJob_Reschedule_ClearsBootstrapToken(t *testing.T) {
 		`SELECT bootstrap_token FROM jobs WHERE id = ?`, claimed.ID).Scan(&tok); err != nil {
 		t.Fatalf("read bootstrap_token: %v", err)
 	}
+
 	if tok.Valid && tok.String != "" {
 		t.Fatalf("bootstrap_token should clear on reschedule, got %q", tok.String)
 	}
+
 	if _, _, err := f.store.ConsumeBootstrap(ctx, "i-abc", time.Hour, now); !errors.Is(err, ErrBootstrapUnavailable) {
 		t.Fatalf("ConsumeBootstrap after reschedule: want ErrBootstrapUnavailable, got %v", err)
 	}
@@ -800,9 +870,11 @@ func TestJob_List_OmitsBulkColumns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
+
 	if full.FailureLog == "" {
 		t.Fatal("Get must return failure_log")
 	}
+
 	if len(full.Payload) == 0 {
 		t.Fatal("Get must return payload")
 	}
@@ -812,19 +884,24 @@ func TestJob_List_OmitsBulkColumns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
+
 	if len(rows) != 1 {
 		t.Fatalf("List: want 1 row, got %d", len(rows))
 	}
+
 	if rows[0].FailureLog != "" {
 		t.Fatalf("List must not carry failure_log, got %q", rows[0].FailureLog)
 	}
+
 	if len(rows[0].Payload) != 0 {
 		t.Fatalf("List must not carry payload, got %q", rows[0].Payload)
 	}
+
 	// Everything the table renders still has to survive the trim.
 	if rows[0].FailureStage != "bootstrap" || rows[0].FailureMessage != "boom" {
 		t.Fatalf("List dropped failure metadata: stage=%q msg=%q", rows[0].FailureStage, rows[0].FailureMessage)
 	}
+
 	if rows[0].Status != jobmodel.StatusFailed || rows[0].CompletedAt == nil {
 		t.Fatalf("List dropped lifecycle columns: %+v", rows[0])
 	}

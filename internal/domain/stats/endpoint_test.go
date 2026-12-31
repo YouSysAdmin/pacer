@@ -5,7 +5,6 @@
 package stats_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
@@ -34,15 +33,16 @@ func newStatsApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	app.Get("/api/stats/timeseries", h.Timeseries)
 	app.Get("/api/stats/top-users", h.TopUsers)
 	app.Get("/api/stats/queue", h.Queue)
+
 	return app, rt
 }
 
 // seedScopedJobs lands two projects with one completed job each, so
 // every assertion below can tell "scoped to p1" apart from "both".
-// p1's job costs $1 and ran 60 minutes; p2's costs $2 and ran 30.
+// p1's job costs $1 and ran 60 minutes, p2's costs $2 and ran 30.
 func seedScopedJobs(t *testing.T, rt *env.Runtime) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := t.Context()
 
 	completed := time.Now().UTC().Add(-2 * time.Hour)
 	type spec struct {
@@ -62,6 +62,7 @@ func seedScopedJobs(t *testing.T, rt *env.Runtime) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := rt.Store.Pool.Put(ctx, &poolmodel.Pool{
 			ID: "po-" + s.project, ProjectID: s.project, Name: "default", IsDefault: true,
 			AMIID: "ami-1", InstanceTypes: []string{"t3.small"}, SubnetIDs: []string{"s-1"},
@@ -69,6 +70,7 @@ func seedScopedJobs(t *testing.T, rt *env.Runtime) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+
 		// Job first: instances.job_id is a FK onto jobs, while
 		// jobs.instance_id is a plain column.
 		if err := rt.Store.Job.Put(ctx, &jobmodel.Job{
@@ -79,6 +81,7 @@ func seedScopedJobs(t *testing.T, rt *env.Runtime) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+
 		// Put deliberately does not write estimated_cost_usd - the
 		// column is owned by Mark{Completed,Failed,Reaped} and
 		// FinalizeCost. Stamp it directly so the rollup has a cost to
@@ -87,6 +90,7 @@ func seedScopedJobs(t *testing.T, rt *env.Runtime) {
 			`UPDATE jobs SET estimated_cost_usd = ? WHERE id = ?`, s.cost, s.jobID); err != nil {
 			t.Fatal(err)
 		}
+
 		if err := rt.Store.Instance.Put(ctx, &instancemodel.Instance{
 			ID: s.instance, JobID: s.jobID, ProjectID: s.project, PoolID: "po-" + s.project,
 			State: instancemodel.StateTerminated, LaunchedAt: completed.Add(-s.minutes),
@@ -102,13 +106,16 @@ func getJSON[T any](t *testing.T, app *fiber.App, path string) T {
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
+
 	if resp.StatusCode != 200 {
 		t.Fatalf("GET %s: status %d, want 200", path, resp.StatusCode)
 	}
+
 	var out T
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatalf("decode %s: %v", path, err)
 	}
+
 	return out
 }
 
@@ -139,9 +146,11 @@ func TestRollup_ProjectScopeNarrowsBucketsAndTotals(t *testing.T) {
 	if all.Totals.Jobs != 2 {
 		t.Fatalf("unscoped jobs: got %d, want 2", all.Totals.Jobs)
 	}
+
 	if all.Totals.EstCostUSD != 3.0 {
 		t.Fatalf("unscoped cost: got %v, want 3", all.Totals.EstCostUSD)
 	}
+
 	if len(all.Buckets) != 2 {
 		t.Fatalf("unscoped buckets: got %d, want 2", len(all.Buckets))
 	}
@@ -150,12 +159,15 @@ func TestRollup_ProjectScopeNarrowsBucketsAndTotals(t *testing.T) {
 	if scoped.Totals.Jobs != 1 {
 		t.Fatalf("scoped jobs: got %d, want 1", scoped.Totals.Jobs)
 	}
+
 	if scoped.Totals.EstCostUSD != 1.0 {
 		t.Fatalf("scoped cost: got %v, want 1", scoped.Totals.EstCostUSD)
 	}
+
 	if len(scoped.Buckets) != 1 || scoped.Buckets[0].Key != "p1" {
 		t.Fatalf("scoped buckets: %+v", scoped.Buckets)
 	}
+
 	// The window's runner minutes must narrow with it, not carry the
 	// other project's 30.
 	if scoped.Totals.RunnerMinutes < 59 || scoped.Totals.RunnerMinutes > 61 {
@@ -174,6 +186,7 @@ func TestRollup_ScopeCombinesWithGroupBy(t *testing.T) {
 	if len(out.Buckets) != 1 {
 		t.Fatalf("buckets: got %d, want 1: %+v", len(out.Buckets), out.Buckets)
 	}
+
 	if out.Buckets[0].Key != "o/p2" {
 		t.Fatalf("bucket key: got %q, want o/p2", out.Buckets[0].Key)
 	}
@@ -208,6 +221,7 @@ func TestTimeseries_ProjectScope(t *testing.T) {
 	for _, d := range all.Days {
 		total += d.Completed
 	}
+
 	if total != 2 {
 		t.Fatalf("unscoped completed: got %d, want 2", total)
 	}
@@ -217,6 +231,7 @@ func TestTimeseries_ProjectScope(t *testing.T) {
 	for _, d := range scoped.Days {
 		total += d.Completed
 	}
+
 	if total != 1 {
 		t.Fatalf("scoped completed: got %d, want 1", total)
 	}
@@ -245,6 +260,7 @@ func TestTopUsers_ProjectScope(t *testing.T) {
 	if len(scoped.Users) != 1 {
 		t.Fatalf("scoped users: got %d, want 1: %+v", len(scoped.Users), scoped.Users)
 	}
+
 	if scoped.Users[0].Login != "bob" {
 		t.Fatalf("scoped user: got %q, want bob", scoped.Users[0].Login)
 	}
@@ -258,6 +274,7 @@ func TestStats_RejectsBadGroupBy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if resp.StatusCode != 400 {
 		t.Fatalf("status: got %d, want 400", resp.StatusCode)
 	}
@@ -290,6 +307,7 @@ func TestQueue(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+
 		if s.ranOn != "" {
 			if err := rt.Store.Job.BindRunnerInstance(t.Context(), s.id, s.ranOn); err != nil {
 				t.Fatal(err)
@@ -301,9 +319,11 @@ func TestQueue(t *testing.T) {
 	if q.Waiting != 2 || q.Oldest == nil || q.Oldest.ID != "registered" || q.Oldest.RepoFullName != "o/p2" {
 		t.Fatalf("all projects: %+v %+v", q, q.Oldest)
 	}
+
 	if w := q.Oldest.WaitSeconds; w < 1200 || w > 1230 {
 		t.Fatalf("wait: %d", w)
 	}
+
 	q = getJSON[statsmodel.Queue](t, app, "/api/stats/queue?project_id=p1")
 	if q.Waiting != 1 || q.Oldest == nil || q.Oldest.ID != "queued" {
 		t.Fatalf("scoped: %+v %+v", q, q.Oldest)
@@ -327,10 +347,12 @@ func TestRollup_MinutesStopWhenTheInstanceEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.Instance.UpdateState(t.Context(), "i-1", instancemodel.StateTerminated,
 		i.LaunchedAt.Add(10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
+
 	got := getJSON[rollupResp](t, app, "/api/stats?project_id=p1").Totals.RunnerMinutes
 	if got < 9.9 || got > 10.1 {
 		t.Fatalf("runner minutes: %v, want 10", got)

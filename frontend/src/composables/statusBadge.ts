@@ -11,7 +11,7 @@
 //
 // The values mirror internal/models/job/job.go and
 // internal/models/instance/instance.go - the backend is the source of
-// truth; an unknown status renders as a bare neutral pill rather than
+// truth. An unknown status renders as a bare neutral pill rather than
 // guessing.
 
 export type StatusScope = 'job' | 'instance'

@@ -38,6 +38,7 @@ func RunnerLabels(projectName, poolName, repoFullName string, extras []string) [
 	for _, e := range extras {
 		add(e)
 	}
+
 	return out
 }
 
@@ -58,11 +59,13 @@ func Match(pools []*poolmodel.Pool, workflowLabels []string, projectName, repoFu
 		if p.Disabled {
 			continue
 		}
+
 		have := normalizeSet(RunnerLabels(projectName, p.Name, repoFullName, p.ExtraLabels))
 		if isSuperset(have, want) {
 			matches = append(matches, p)
 		}
 	}
+
 	if len(matches) == 0 {
 		return nil
 	}
@@ -73,10 +76,12 @@ func Match(pools []*poolmodel.Pool, workflowLabels []string, projectName, repoFu
 			explicit = append(explicit, p)
 		}
 	}
+
 	if len(explicit) > 0 {
 		slices.SortStableFunc(explicit, func(a, b *poolmodel.Pool) int {
 			return cmp.Compare(a.Priority, b.Priority)
 		})
+
 		return explicit[0]
 	}
 
@@ -89,6 +94,7 @@ func Match(pools []*poolmodel.Pool, workflowLabels []string, projectName, repoFu
 	slices.SortStableFunc(matches, func(a, b *poolmodel.Pool) int {
 		return cmp.Compare(a.Priority, b.Priority)
 	})
+
 	return matches[0]
 }
 
@@ -110,6 +116,7 @@ func SanitizeLabel(s string) string {
 			}
 		}
 	}
+
 	return strings.TrimRight(b.String(), "-")
 }
 
@@ -120,6 +127,7 @@ func normalizeSet(labels []string) map[string]bool {
 			out[s] = true
 		}
 	}
+
 	return out
 }
 
@@ -129,5 +137,6 @@ func isSuperset(have, want map[string]bool) bool {
 			return false
 		}
 	}
+
 	return true
 }

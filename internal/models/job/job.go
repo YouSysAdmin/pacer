@@ -34,11 +34,13 @@ type Job struct {
 	ProjectID      string `json:"project_id"`
 	PoolID         string `json:"pool_id"`
 	Status         Status `json:"status"`
+
 	// InstanceID is the machine pacer LAUNCHED for this job. Stable
 	// from spawn onwards: callbacks the runner makes about itself are
 	// matched on it, and the cost rollup bills the job for the
 	// instance it caused to exist.
 	InstanceID string `json:"instance_id,omitempty"`
+
 	// RunnerInstanceID is the machine GitHub actually dispatched the
 	// job to, taken from workflow_job.runner_name. Empty until the
 	// first webhook names a runner.
@@ -55,26 +57,31 @@ type Job struct {
 	CompletedAt       *time.Time `json:"completed_at,omitempty"`
 	FailureStage      string     `json:"failure_stage,omitempty"`
 	FailureMessage    string     `json:"failure_message,omitempty"`
+
 	// FailureLog is the user-data bootstrap log captured from a
 	// spawned instance when /api/runner/error fires.
 	// Empty for jobs that completed normally or failed before any instance
 	// came up.
 	// Multi-line. The UI renders it in a code block.
 	FailureLog string `json:"failure_log,omitempty"`
+
 	// EstimatedCostUSD is filled at completion / reap / fail by
 	// multiplying the instance's stamped price_per_hour by the
 	// job's elapsed time.
 	// Best-effort: nil when the instance had no stamped price, or when the
 	// job never claimed an instance.
 	EstimatedCostUSD *float64 `json:"estimated_cost_usd,omitempty"`
+
 	// Attempts counts orchestrator spawn attempts. Capacity-class
 	// errors (InsufficientInstanceCapacity etc.) reschedule the job
 	// rather than failing it. Each reschedule bumps Attempts. The
 	// final hard-failure path also bumps it.
 	Attempts int `json:"attempts"`
+
 	// NextRetryAt gates Job.Claim: rows with NextRetryAt > now are
 	// invisible. Set by Reschedule along with the backoff. NULL = ready.
 	NextRetryAt *time.Time `json:"next_retry_at,omitempty"`
+
 	// SenderLogin is the GitHub user that triggered the workflow run
 	// (push author, PR opener, manual rerun). Empty string when
 	// missing from the payload or for jobs that pre-date the column.

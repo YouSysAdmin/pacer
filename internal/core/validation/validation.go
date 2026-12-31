@@ -66,13 +66,14 @@ var build = sync.OnceValue(func() *validator.Validate {
 		if tag == "" || tag == "-" {
 			return fld.Name
 		}
-		if i := strings.IndexByte(tag, ','); i >= 0 {
-			tag = tag[:i]
-		}
-		return tag
+
+		name, _, _ := strings.Cut(tag, ",")
+
+		return name
 	})
 
 	registerCustom(v)
+
 	return v
 })
 
@@ -119,13 +120,16 @@ func BindAndValidate[T any](c fiberCtx) (T, error) {
 	if err := json.Unmarshal(c.Body(), &payload); err != nil {
 		return payload, fmt.Errorf("decode body: %w", err)
 	}
+
 	applyNormalizeTags(reflect.ValueOf(&payload))
 	if n, ok := any(&payload).(Normalizer); ok {
 		n.Normalize()
 	}
+
 	if err := V().Struct(payload); err != nil {
 		return payload, err
 	}
+
 	return payload, nil
 }
 
@@ -143,6 +147,7 @@ func NormalizeAndValidate(payload any) error {
 	if n, ok := payload.(Normalizer); ok {
 		n.Normalize()
 	}
+
 	return V().Struct(payload)
 }
 
@@ -155,12 +160,15 @@ func applyNormalizeTags(v reflect.Value) {
 	if !v.IsValid() {
 		return
 	}
+
 	for v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return
 		}
+
 		v = v.Elem()
 	}
+
 	switch v.Kind() {
 	case reflect.Struct:
 		t := v.Type()
@@ -194,6 +202,7 @@ func applyStringOps(s string, tag string) string {
 			s = strings.TrimSpace(strings.ToLower(s))
 		}
 	}
+
 	return s
 }
 

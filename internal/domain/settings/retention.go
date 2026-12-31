@@ -22,6 +22,7 @@ const (
 	AuditMaxDays   = 3650
 	WebhookMinDays = 1
 	WebhookMaxDays = 365
+
 	// A job log is only read while somebody is debugging that job,
 	// and the job row it hangs off is kept regardless - so the
 	// ceiling is lower than audit's decade.
@@ -64,21 +65,27 @@ func effective(ctx context.Context, rt *env.Runtime, key string, fallback, min, 
 	if rt == nil || rt.Store == nil || rt.Store.Settings == nil {
 		return fallback
 	}
+
 	row, err := rt.Store.Settings.Get(ctx, key)
 	if err != nil {
-		slog.Warn("settings: retention override read failed; using YAML default",
+		slog.Warn("settings: retention override read failed, using YAML default",
 			"key", key, "err", err, "default", fallback)
+
 		return fallback
 	}
+
 	if row == nil || row.Value == "" {
 		return fallback
 	}
+
 	n, perr := strconv.Atoi(row.Value)
 	if perr != nil || n < min || n > max {
-		slog.Warn("settings: retention override malformed or out of range; using YAML default",
+		slog.Warn("settings: retention override malformed or out of range, using YAML default",
 			"key", key, "value", row.Value, "default", fallback,
 			"min", min, "max", max)
+
 		return fallback
 	}
+
 	return n
 }

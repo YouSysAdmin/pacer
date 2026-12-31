@@ -4,7 +4,7 @@
 // baked in - the mark is the ONE thing that keeps its colour across
 // themes, which is what makes it read as a logo rather than an icon.
 //
-// `size` is the rendered HEIGHT; width follows the 3:2 viewBox.
+// `size` is the rendered HEIGHT. Width follows the 3:2 viewBox.
 withDefaults(defineProps<{ size?: number }>(), { size: 24 })
 </script>
 

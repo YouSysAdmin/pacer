@@ -3,7 +3,7 @@
 // Deferred Source License (DSL)
 // Pacer, Copyright (c) 2026 YouSysAdmin
 
-// Project list + create/edit modal. A project is a logical grouping;
+// Project list + create/edit modal. A project is a logical grouping,
 // everything EC2-shaped lives on its pools.
 import { computed, onMounted, ref } from 'vue'
 import { projects, pools as poolsAPI } from '@/api'
@@ -155,14 +155,14 @@ const liveHints = computed(() => {
   }
   for (const k of Object.keys(f.tags || {})) {
     if (isReservedTagKey(k)) {
-      h.tags = 'Tag keys starting with "gha:" are reserved; pick a different prefix'
+      h.tags = 'Tag keys starting with "gha:" are reserved, pick a different prefix'
       break
     }
   }
   return h
 })
 
-// The live hint wins while typing; the server's message covers rules
+// The live hint wins while typing. The server's message covers rules
 // the client doesn't know (uniqueness, anything cross-row).
 function hintFor(name: string): string {
   return liveHints.value[name] || serverErrors.value[name] || ''
@@ -213,7 +213,7 @@ async function remove(p: Project) {
     title: 'Delete project?',
     message:
       `Permanently delete project "${p.name}"? Pools and repo bindings inside it must ` +
-      'already be removed; the backend will refuse otherwise.',
+      'already be removed, the backend will refuse otherwise.',
     confirmText: 'Delete',
     variant: 'danger',
   })

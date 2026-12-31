@@ -33,6 +33,7 @@ func Humanize(err error) []FieldError {
 	if !ok {
 		return []FieldError{decodeError(err)}
 	}
+
 	out := make([]FieldError, 0, len(ve))
 	for _, fe := range ve {
 		out = append(out, FieldError{
@@ -41,7 +42,9 @@ func Humanize(err error) []FieldError {
 			Message: defaultMessage(fe),
 		})
 	}
+
 	slices.SortFunc(out, func(a, b FieldError) int { return cmp.Compare(a.Field, b.Field) })
+
 	return out
 }
 
@@ -53,11 +56,14 @@ func decodeError(err error) FieldError {
 		if _, last, found := strings.CutLast(field, "."); found {
 			field = last
 		}
+
 		return FieldError{Field: field, Rule: "type", Message: friendlyField(field) + " has the wrong type"}
 	}
+
 	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
 		return FieldError{Rule: "syntax", Message: "request body is not valid JSON"}
 	}
+
 	return FieldError{Message: err.Error()}
 }
 
@@ -68,14 +74,17 @@ func Summary(fes []FieldError) string {
 	if len(fes) == 0 {
 		return "validation failed"
 	}
+
 	if len(fes) == 1 {
 		return fes[0].Message
 	}
+
 	parts := make([]string, 0, len(fes))
 	for _, fe := range fes {
 		parts = append(parts, fe.Message)
 	}
-	return "validation failed: " + strings.Join(parts, "; ")
+
+	return "validation failed: " + strings.Join(parts, ". ")
 }
 
 func defaultMessage(fe validator.FieldError) string {
@@ -100,7 +109,7 @@ func defaultMessage(fe validator.FieldError) string {
 	case "oneof":
 		return fmt.Sprintf("%s must be one of: %s", field, strings.ReplaceAll(fe.Param(), " ", ", "))
 	case "gha_safe":
-		return field + " uses the reserved \"gha:\" prefix; pick a different prefix"
+		return field + " uses the reserved \"gha:\" prefix, pick a different prefix"
 	case "posix_user":
 		return field + " must use only lowercase letters, digits, underscore, or dash, and may not start with a digit or dash"
 	case "runner_label":
@@ -158,14 +167,17 @@ func friendlyField(jsonField string) string {
 	if jsonField == "" {
 		return "This field"
 	}
+
 	if v, ok := friendlyLabels[jsonField]; ok {
 		return v
 	}
+
 	parts := strings.Split(jsonField, "_")
 	for i, p := range parts {
 		if i == 0 && len(p) > 0 {
 			parts[i] = strings.ToUpper(p[:1]) + p[1:]
 		}
 	}
+
 	return strings.Join(parts, " ")
 }

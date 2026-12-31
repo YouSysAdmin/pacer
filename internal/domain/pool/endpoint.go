@@ -81,24 +81,31 @@ func (in *input) Normalize() {
 	if in.SpawnMethod == "" {
 		in.SpawnMethod = "fleet"
 	}
+
 	if in.AllocationStrategy == "" {
 		in.AllocationStrategy = "cost"
 	}
+
 	if in.MaxRuntimeMinutes <= 0 {
 		in.MaxRuntimeMinutes = 60
 	}
+
 	if in.MaxConcurrentRunners <= 0 {
 		in.MaxConcurrentRunners = 5
 	}
+
 	if in.RootVolumeGB < 0 {
 		in.RootVolumeGB = 0
 	}
+
 	if in.Priority <= 0 {
 		in.Priority = 100
 	}
+
 	if in.Tags == nil {
 		in.Tags = map[string]string{}
 	}
+
 	// Trim every extra_labels entry and drop the ones that go empty
 	// post-trim. Doing it here (rather than per-entry via dive,...)
 	// keeps the validators that follow (gha_safe / runner_label /
@@ -110,8 +117,10 @@ func (in *input) Normalize() {
 			if raw == "" {
 				continue
 			}
+
 			trimmed = append(trimmed, raw)
 		}
+
 		in.ExtraLabels = trimmed
 	}
 }
@@ -125,6 +134,7 @@ func (in *input) finalizeLabels() {
 	if len(in.ExtraLabels) == 0 {
 		return
 	}
+
 	cleaned := make([]string, 0, len(in.ExtraLabels))
 	seen := make(map[string]bool, len(in.ExtraLabels))
 	for _, raw := range in.ExtraLabels {
@@ -132,9 +142,11 @@ func (in *input) finalizeLabels() {
 		if s == "" || seen[s] {
 			continue
 		}
+
 		seen[s] = true
 		cleaned = append(cleaned, s)
 	}
+
 	in.ExtraLabels = cleaned
 }
 
@@ -148,6 +160,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if proj == nil {
 		return response.NotFound(c, "project not found")
 	}
@@ -155,8 +168,10 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[input](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
+
 	in.finalizeLabels()
 	p := poolFromInput(&in, projectID)
 	p.ID = uuid.New().String()
@@ -164,6 +179,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if dup {
 		return response.Conflict(c, fmt.Sprintf("pool %q already exists in this project", p.Name))
 	}
@@ -175,13 +191,17 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	if err := h.materializeLT(c.UserContext(), p, proj.Name, proj.Tags); err != nil {
 		return response.BadRequest(c, "ec2: "+err.Error())
 	}
+
 	if err := h.ensureSingleDefault(c.UserContext(), p); err != nil {
 		return response.Internal(c, err)
 	}
+
 	if err := h.Runtime.Store.Pool.Put(c.UserContext(), p); err != nil {
 		return response.Internal(c, err)
 	}
+
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionPoolCreated, "pool", p.ID, poolDetailJSON(p))
+
 	return response.Created(c, p)
 }
 
@@ -193,13 +213,16 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if existing == nil {
 		return response.NotFound(c, "pool not found")
 	}
+
 	proj, err := h.Runtime.Store.Project.Get(c.UserContext(), existing.ProjectID)
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if proj == nil {
 		return response.Internal(c, fmt.Errorf("project %s missing for pool %s", existing.ProjectID, id))
 	}
@@ -207,8 +230,10 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[input](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
+
 	in.finalizeLabels()
 	p := poolFromInput(&in, existing.ProjectID)
 	p.ID = existing.ID
@@ -220,6 +245,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if dup {
 		return response.Conflict(c, fmt.Sprintf("pool %q already exists in this project", p.Name))
 	}
@@ -229,13 +255,17 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	if err := h.materializeLT(c.UserContext(), p, proj.Name, proj.Tags); err != nil {
 		return response.BadRequest(c, "ec2: "+err.Error())
 	}
+
 	if err := h.ensureSingleDefault(c.UserContext(), p); err != nil {
 		return response.Internal(c, err)
 	}
+
 	if err := h.Runtime.Store.Pool.Put(c.UserContext(), p); err != nil {
 		return response.Internal(c, err)
 	}
+
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionPoolUpdated, "pool", p.ID, poolDetailJSON(p))
+
 	return response.Success(c, p)
 }
 
@@ -245,9 +275,11 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if p == nil {
 		return response.NotFound(c, "pool not found")
 	}
+
 	return response.Success(c, p)
 }
 
@@ -256,6 +288,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, ps)
 }
 
@@ -265,6 +298,7 @@ func (h *Handler) ListByProject(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, ps)
 }
 
@@ -274,9 +308,11 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if p == nil {
 		return response.NotFound(c, "pool not found")
 	}
+
 	// Gate on every non-terminal job, queued included: Delete NULLs
 	// jobs.pool_id, and a queued job without a pool can never be
 	// claimed, failed, or expired - it would sit invisible forever.
@@ -286,25 +322,30 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if active > 0 {
-		return response.Conflict(c, fmt.Sprintf("pool has %d queued or active jobs; wait or cancel first", active))
+		return response.Conflict(c, fmt.Sprintf("pool has %d queued or active jobs, wait or cancel first", active))
 	}
+
 	if err := h.Runtime.Store.Pool.Delete(c.UserContext(), id); err != nil {
 		// FK constraint = something we don't yet null-out in Pool.Delete
 		// is still pointing at this pool. Surface a friendly 409 instead
 		// of a generic 500 so the operator knows it's a relationship
 		// problem, not a bug.
 		if isFKConstraint(err) {
-			return response.Conflict(c, "pool is still referenced by other records; remove dependents first")
+			return response.Conflict(c, "pool is still referenced by other records, remove dependents first")
 		}
+
 		return response.Internal(c, err)
 	}
+
 	ltDeleted := h.deleteLaunchTemplate(c.UserContext(), p)
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionPoolDeleted, "pool", id, audit.Detail(map[string]any{
 		"project_id": p.ProjectID,
 		"lt_id":      p.LaunchTemplateID,
 		"lt_deleted": ltDeleted,
 	}))
+
 	return response.NoContent(c)
 }
 
@@ -317,17 +358,21 @@ func (h *Handler) deleteLaunchTemplate(ctx context.Context, p *poolmodel.Pool) b
 	if h.Runtime.EC2 == nil {
 		return false // dev mode: nothing in AWS to delete
 	}
+
 	if p.LaunchTemplateID == "" || strings.HasPrefix(p.LaunchTemplateID, "lt-dev-") {
 		return false // never materialized for real (or dev placeholder)
 	}
+
 	_, err := h.Runtime.EC2.DeleteLaunchTemplate(ctx, &ec2.DeleteLaunchTemplateInput{
 		LaunchTemplateId: aws.String(p.LaunchTemplateID),
 	})
 	if err != nil {
-		slog.Warn("pool: launch-template cleanup failed; clean up via EC2 console",
+		slog.Warn("pool: launch-template cleanup failed, clean up via EC2 console",
 			"pool_id", p.ID, "lt_id", p.LaunchTemplateID, "err", err)
+
 		return false
 	}
+
 	return true
 }
 
@@ -346,8 +391,10 @@ func (h *Handler) materializeLT(ctx context.Context, p *poolmodel.Pool, projectN
 		} else {
 			p.LaunchTemplateVersion++
 		}
+
 		return nil
 	}
+
 	return ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, p, projectName, projectTags,
 		h.Runtime.Config.Server.PublicURL, h.resolveRunnerVersion(p), h.bootstrapAPIToken())
 }
@@ -360,6 +407,7 @@ func (h *Handler) bootstrapAPIToken() string {
 	if v == nil {
 		return ""
 	}
+
 	return v.(string)
 }
 
@@ -374,6 +422,7 @@ func (h *Handler) resolveRunnerVersion(p *poolmodel.Pool) string {
 	if h.Runtime.RunnerVersion == nil {
 		return p.RunnerVersion
 	}
+
 	return h.Runtime.RunnerVersion.Resolve(p.RunnerVersion)
 }
 
@@ -395,11 +444,13 @@ func (h *Handler) hasDuplicateName(ctx context.Context, p *poolmodel.Pool) (bool
 	if err != nil {
 		return false, err
 	}
+
 	for _, s := range siblings {
 		if s.ID != p.ID && SanitizeLabel(s.Name) == SanitizeLabel(p.Name) {
 			return true, nil
 		}
 	}
+
 	return false, nil
 }
 
@@ -407,19 +458,23 @@ func (h *Handler) ensureSingleDefault(ctx context.Context, p *poolmodel.Pool) er
 	if !p.IsDefault {
 		return nil
 	}
+
 	siblings, err := h.Runtime.Store.Pool.ListByProject(ctx, p.ProjectID)
 	if err != nil {
 		return err
 	}
+
 	for _, s := range siblings {
 		if s.ID == p.ID || !s.IsDefault {
 			continue
 		}
+
 		s.IsDefault = false
 		if err := h.Runtime.Store.Pool.Put(ctx, s); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -493,5 +548,6 @@ func poolDetailJSON(p *poolmodel.Pool) string {
 		LTID:                 p.LaunchTemplateID,
 		LTVersion:            p.LaunchTemplateVersion,
 	})
+
 	return string(b)
 }

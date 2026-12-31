@@ -1,0 +1,34 @@
+# Lint rules shared with the mailyard project.
+version: "2"
+
+linters:
+  default: standard
+
+  enable:
+    - bodyclose
+    - rowserrcheck
+    - sqlclosecheck
+    - errorlint
+    - copyloopvar
+    - durationcheck
+    - intrange
+    - misspell
+    - nolintlint
+    - unconvert
+    - wastedassign
+
+  exclusions:
+    paths:
+      - frontend/node_modules/
+    rules:
+      # app.Test answers from memory, there is no connection to leak.
+      - path: _test\.go
+        linters:
+          - bodyclose
+
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # Declined: rewriting a negated range check reads worse.
+        - -QF1001

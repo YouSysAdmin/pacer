@@ -50,6 +50,7 @@ type Runtime struct {
 	OIDC          *pacoidc.Provider  // nil when auth.oidc.enabled is false
 	Health        *health.Health     // background-worker health bus, surfaced via /api/health
 	Reaper        Reconciler         // nil when github.disabled is true (no reaper running)
+
 	// BootstrapAPIToken is the secret the in-instance bootstrap script
 	// presents as `Authorization: Bearer <token>` when calling
 	// /api/runner/bootstrap. Loaded from the settings table at startup

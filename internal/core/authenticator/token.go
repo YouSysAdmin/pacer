@@ -40,6 +40,7 @@ func CreateToken(secret, userID, email string, ttl time.Duration) (string, error
 	if secret == "" {
 		return "", errors.New("jwt secret not configured")
 	}
+
 	now := time.Now()
 	claims := jwt.MapClaims{
 		"user_id": userID,
@@ -51,6 +52,7 @@ func CreateToken(secret, userID, email string, ttl time.Duration) (string, error
 		"exp":     now.Add(ttl).Unix(),
 	}
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+
 	return t.SignedString([]byte(secret))
 }
 
@@ -66,9 +68,11 @@ func ParseToken(secret, raw string) (*Claims, error) {
 	if raw == "" {
 		return nil, errors.New("empty token")
 	}
+
 	if secret == "" {
 		return nil, errors.New("jwt secret not configured")
 	}
+
 	parsed, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
 		// Pin to HS256 specifically so a token signed with a different
 		// HMAC variant (HS384/HS512) against the same secret cannot be replayed.
@@ -76,21 +80,26 @@ func ParseToken(secret, raw string) (*Claims, error) {
 		if t.Method != jwt.SigningMethodHS256 {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}
+
 		return []byte(secret), nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	if !parsed.Valid {
 		return nil, errors.New("invalid token")
 	}
+
 	mc, ok := parsed.Claims.(jwt.MapClaims)
 	if !ok {
 		return nil, errors.New("invalid token claims")
 	}
+
 	if !mc.VerifyIssuer(jwtIssuer, true) {
 		return nil, errors.New("invalid token issuer")
 	}
+
 	// VerifyAudience accepts a string OR []string in the claim and
 	// compares case-sensitively. We only ever issue a single audience
 	// value, but VerifyAudience handles both shapes correctly so a
@@ -98,18 +107,22 @@ func ParseToken(secret, raw string) (*Claims, error) {
 	if !mc.VerifyAudience(jwtAudience, true) {
 		return nil, errors.New("invalid token audience")
 	}
+
 	uid, _ := mc["user_id"].(string)
 	email, _ := mc["email"].(string)
 	if uid == "" {
 		return nil, errors.New("invalid token user_id")
 	}
+
 	expRaw, ok := mc["exp"].(float64)
 	if !ok {
 		return nil, errors.New("invalid token exp")
 	}
+
 	if time.Now().Unix() > int64(expRaw) {
 		return nil, errors.New("token expired")
 	}
+
 	return &Claims{
 		UserID: uid,
 		Email:  email,

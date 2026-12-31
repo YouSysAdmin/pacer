@@ -26,6 +26,7 @@ const (
 // a stuck orchestrator or reaper cannot silence it.
 type QueueMonitor struct {
 	Runtime *env.Runtime
+
 	// alertedJob is the job already logged, to log each one once.
 	alertedJob string
 }
@@ -39,12 +40,14 @@ func (m *QueueMonitor) Run(ctx context.Context) {
 	if m.Runtime.Config.Alerts.QueueWaitMinutes == 0 {
 		return
 	}
+
 	t := time.NewTicker(QueueCheckInterval)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			slog.Info("queue monitor stopping")
+
 			return
 		case <-t.C:
 			err := safeTick(m.Runtime, queueHealthComponent, func() error {
@@ -63,14 +66,18 @@ func (m *QueueMonitor) tick(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("read queue: %w", err)
 	}
+
 	if q.Oldest == nil || now.Sub(q.Oldest.QueuedAt) < limit {
 		if m.alertedJob != "" {
 			slog.Info("queue monitor: no job is over the wait limit any more")
 			m.alertedJob = ""
 		}
+
 		m.Runtime.Health.Clear(queueHealthComponent)
+
 		return nil
 	}
+
 	// No running duration in the text, so the issue keeps its start
 	// time while the same job is waiting.
 	m.Runtime.Health.Set(queueHealthComponent, fmt.Sprintf(
@@ -83,5 +90,6 @@ func (m *QueueMonitor) tick(ctx context.Context, now time.Time) error {
 			"job_id", q.Oldest.ID, "repo", q.Oldest.RepoFullName,
 			"wait", now.Sub(q.Oldest.QueuedAt).Round(time.Second).String(), "waiting_jobs", q.Waiting)
 	}
+
 	return nil
 }

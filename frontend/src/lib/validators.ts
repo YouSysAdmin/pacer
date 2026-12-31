@@ -127,7 +127,7 @@ export function notSelfHosted(s?: string | null): boolean {
 // field-level details (legacy `{error: string}` responses) so callers
 // can spread it unconditionally onto a reactive map.
 //
-// Multiple errors on the same field are joined with "; " so a field
+// Multiple errors on the same field are joined with ". " so a field
 // with both a max and a charset failure shows both reasons.
 export function fieldErrorsFrom(err: unknown): Record<string, string> {
   const fields = (err as { fields?: unknown } | null)?.fields
@@ -135,7 +135,7 @@ export function fieldErrorsFrom(err: unknown): Record<string, string> {
   const out: Record<string, string> = {}
   for (const f of fields as Array<{ field?: string; message: string }>) {
     if (!f || !f.field) continue
-    out[f.field] = out[f.field] ? out[f.field] + '; ' + f.message : f.message
+    out[f.field] = out[f.field] ? out[f.field] + '. ' + f.message : f.message
   }
   return out
 }

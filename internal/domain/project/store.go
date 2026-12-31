@@ -52,6 +52,7 @@ func (s *Store) Put(ctx context.Context, p *projectmodel.Project) error {
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = time.Now()
 	}
+
 	p.CreatedAt = p.CreatedAt.UTC()
 	p.UpdatedAt = time.Now().UTC()
 	tags := dbutil.MustJSON(p.Tags)
@@ -74,11 +75,13 @@ func (s *Store) Put(ctx context.Context, p *projectmodel.Project) error {
     `, p.ID, p.Name, p.MaxConcurrentRunners, string(tags),
 		scope, p.OrgName, p.RunnerGroupID,
 		dbutil.BoolInt(p.Disabled), p.CreatedAt, p.UpdatedAt)
+
 	return err
 }
 
 func (s *Store) Delete(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, id)
+
 	return err
 }
 
@@ -87,15 +90,18 @@ func (s *Store) List(ctx context.Context) ([]*projectmodel.Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 	var out []*projectmodel.Project
 	for rows.Next() {
 		p, err := scanProject(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, p)
 	}
+
 	return out, rows.Err()
 }
 
@@ -104,6 +110,7 @@ func (s *Store) ConcurrentRunnerCount(ctx context.Context, projectID string) (in
 	err := s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM jobs WHERE project_id = ? AND status IN ('claimed','starting','running')`,
 		projectID).Scan(&n)
+
 	return n, err
 }
 
@@ -113,6 +120,7 @@ func (s *Store) scanOne(ctx context.Context, where string, args ...any) (*projec
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return p, err
 }
 
@@ -125,10 +133,12 @@ func scanProject(r interface{ Scan(...any) error }) (*projectmodel.Project, erro
 		&disabled, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, err
 	}
+
 	dbutil.MustUnmarshalJSON(tagsJSON, &p.Tags)
 	p.Scope = scope
 	p.OrgName = orgName
 	p.RunnerGroupID = runnerGroupID
 	p.Disabled = disabled != 0
+
 	return &p, nil
 }

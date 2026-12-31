@@ -34,6 +34,7 @@ func (s *Store) Put(ctx context.Context, i *instancemodel.Instance) error {
 	if i.LaunchedAt.IsZero() {
 		i.LaunchedAt = time.Now()
 	}
+
 	i.LaunchedAt = i.LaunchedAt.UTC()
 	_, err := s.db.ExecContext(ctx, `
         INSERT INTO instances (
@@ -61,6 +62,7 @@ func (s *Store) Put(ctx context.Context, i *instancemodel.Instance) error {
 		nullFloat(i.PricePerHour), dbutil.NullStr(i.PriceModel),
 		i.LaunchedAt, dbutil.NullTime(i.RegisteredAt), dbutil.NullTime(i.TerminatedAt), dbutil.NullTime(i.LastSeenAt),
 	)
+
 	return err
 }
 
@@ -71,6 +73,7 @@ func nullFloat(p *float64) sql.NullFloat64 {
 	if p == nil {
 		return sql.NullFloat64{}
 	}
+
 	return sql.NullFloat64{Float64: *p, Valid: true}
 }
 
@@ -80,6 +83,7 @@ func (s *Store) Get(ctx context.Context, id string) (*instancemodel.Instance, er
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return i, err
 }
 
@@ -97,6 +101,7 @@ func (s *Store) Touch(ctx context.Context, ids []string, now time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
+
 	// Batch UPDATE via a single statement with an IN clause. sqlite
 	// caps placeholders at 999. The reaper only sweeps alive
 	// instances, which are bounded by total concurrent runners
@@ -109,7 +114,9 @@ func (s *Store) Touch(ctx context.Context, ids []string, now time.Time) error {
 	for _, id := range ids {
 		args = append(args, id)
 	}
+
 	_, err := s.db.ExecContext(ctx, q, args...)
+
 	return err
 }
 
@@ -119,11 +126,14 @@ func (s *Store) UpdateState(ctx context.Context, id string, state instancemodel.
 		_, err := s.db.ExecContext(ctx,
 			`UPDATE instances SET state = ?, terminated_at = ?, last_seen_at = ? WHERE id = ?`,
 			string(state), now, now, id)
+
 		return err
 	}
+
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE instances SET state = ?, last_seen_at = ? WHERE id = ?`,
 		string(state), now, id)
+
 	return err
 }
 
@@ -144,6 +154,7 @@ func (s *Store) GetByJobID(ctx context.Context, jobID string) (*instancemodel.In
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return i, err
 }
 
@@ -155,6 +166,7 @@ func (s *Store) StampRegistration(ctx context.Context, id, instanceType, az stri
             registered_at = ?, last_seen_at = ?, gh_runner_id = ?
         WHERE id = ?
     `, instanceType, az, now, now, nullInt64Zero(ghRunnerID), id)
+
 	return err
 }
 
@@ -166,6 +178,7 @@ func nullInt64Zero(v int64) sql.NullInt64 {
 	if v == 0 {
 		return sql.NullInt64{}
 	}
+
 	return sql.NullInt64{Int64: v, Valid: true}
 }
 
@@ -175,15 +188,18 @@ func (s *Store) ListAlive(ctx context.Context) ([]*instancemodel.Instance, error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 	var out []*instancemodel.Instance
 	for rows.Next() {
 		i, err := scanInstance(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, i)
 	}
+
 	return out, rows.Err()
 }
 
@@ -195,15 +211,18 @@ func (s *Store) ListStuck(ctx context.Context, cutoff time.Time) ([]*instancemod
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 	var out []*instancemodel.Instance
 	for rows.Next() {
 		i, err := scanInstance(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, i)
 	}
+
 	return out, rows.Err()
 }
 
@@ -222,6 +241,7 @@ func scanInstance(r interface{ Scan(...any) error }) (*instancemodel.Instance, e
 		&ghRunnerID); err != nil {
 		return nil, err
 	}
+
 	i.PoolID = poolID.String
 	i.InstanceType = iType.String
 	i.AZ = az.String
@@ -230,18 +250,23 @@ func scanInstance(r interface{ Scan(...any) error }) (*instancemodel.Instance, e
 	if pricePerHour.Valid {
 		i.PricePerHour = new(pricePerHour.Float64)
 	}
+
 	i.PriceModel = priceModel.String
 	if registeredAt.Valid {
 		i.RegisteredAt = new(registeredAt.Time)
 	}
+
 	if terminatedAt.Valid {
 		i.TerminatedAt = new(terminatedAt.Time)
 	}
+
 	if lastSeenAt.Valid {
 		i.LastSeenAt = new(lastSeenAt.Time)
 	}
+
 	if ghRunnerID.Valid {
 		i.GHRunnerID = ghRunnerID.Int64
 	}
+
 	return &i, nil
 }

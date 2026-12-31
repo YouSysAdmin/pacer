@@ -28,12 +28,15 @@ func (h *Handler) OIDCStart(c *fiber.Ctx) error {
 	if h.Runtime.OIDC == nil {
 		return response.BadRequest(c, "OIDC is not enabled")
 	}
+
 	jwtSecret := []byte(h.Runtime.Config.Auth.JWTSecret)
 	redirect, cookieValue, err := h.Runtime.OIDC.Authorize(jwtSecret)
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	c.Cookie(buildOIDCStateCookie(h.Runtime, cookieValue, pacoidc.StateCookieTTL))
+
 	return c.Redirect(redirect, fiber.StatusFound)
 }
 
@@ -54,6 +57,7 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 		desc := truncate(c.Query("error_description"), idpErrorMaxLen)
 		h.auditOIDCFailed(c, "", fmt.Sprintf("idp returned error: %s (%s)", truncate(errParam, idpErrorMaxLen), desc))
 		c.Cookie(buildOIDCStateCookie(h.Runtime, "", -time.Hour))
+
 		return redirectLogin(c, "sso_idp_error")
 	}
 
@@ -62,12 +66,14 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 	if state == "" || code == "" {
 		h.auditOIDCFailed(c, "", "callback missing state or code")
 		c.Cookie(buildOIDCStateCookie(h.Runtime, "", -time.Hour))
+
 		return redirectLogin(c, "sso_bad_callback")
 	}
 
 	cookieValue := c.Cookies(pacoidc.StateCookie)
 	if cookieValue == "" {
 		h.auditOIDCFailed(c, "", "state cookie missing on callback")
+
 		return redirectLogin(c, "sso_state_missing")
 	}
 
@@ -76,21 +82,26 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 	c.Cookie(buildOIDCStateCookie(h.Runtime, "", -time.Hour))
 	if err != nil {
 		h.auditOIDCFailed(c, "", "exchange/verify: "+err.Error())
+
 		return redirectLogin(c, "sso_token_invalid")
 	}
 
 	if err := h.Runtime.OIDC.Admit(claims); err != nil {
 		h.auditOIDCDenied(c, claims, err.Error())
+
 		return redirectLogin(c, "sso_access_denied")
 	}
 
 	u, err := h.findOrCreateOIDCUser(c, claims)
 	if err != nil {
 		h.auditOIDCFailed(c, claims.Email, "user provisioning: "+err.Error())
+
 		return response.Internal(c, err)
 	}
+
 	if u.Disabled {
 		h.auditOIDCDenied(c, claims, "user disabled in pacer")
+
 		return redirectLogin(c, "sso_access_denied")
 	}
 
@@ -102,6 +113,7 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	c.Cookie(buildSessionCookie(h.Runtime, tok, sessionTTL(h.Runtime)))
 	if err := h.Runtime.Store.User.TouchLastLogin(c.UserContext(), u.Email); err != nil {
 		slog.Warn("auth: touch last login failed", "email", u.Email, "err", err)
@@ -121,6 +133,7 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 		OccurredAt: time.Now().UTC(),
 	})
 	slog.Info("auth: oidc login", "user_id", u.ID, "email", u.Email)
+
 	return c.Redirect("/", fiber.StatusFound)
 }
 
@@ -135,6 +148,7 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 	if err != nil {
 		return nil, err
 	}
+
 	if u != nil {
 		return u, nil
 	}
@@ -148,14 +162,17 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 		if err != nil {
 			return nil, err
 		}
+
 		if existing != nil && !bool(claims.EmailVerified) {
 			return nil, fmt.Errorf("email %q matches an existing account but the IdP did not mark it verified, refusing to link", email)
 		}
+
 		if existing != nil {
 			existing.OIDCSubject = claims.Subject
 			if err := h.Runtime.Store.User.Put(c.UserContext(), existing); err != nil {
 				return nil, err
 			}
+
 			_ = h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 				ID:          uuid.New().String(),
 				ActorUserID: existing.ID,
@@ -166,6 +183,7 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 				ClientIP:    c.IP(),
 				OccurredAt:  time.Now().UTC(),
 			})
+
 			return existing, nil
 		}
 	}
@@ -173,6 +191,7 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 	if email == "" {
 		return nil, fmt.Errorf("id_token has no email and no existing user matches sub %q", claims.Subject)
 	}
+
 	// First OIDC user gets RoleAdmin so the operator who set up the
 	// IdP can administer pacer. Subsequent JIT-provisioned users
 	// default to RoleUser. Today middleware doesn't tier on role
@@ -183,10 +202,12 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 	if err != nil {
 		return nil, err
 	}
+
 	role := usermodel.RoleUser
 	if count == 0 {
 		role = usermodel.RoleAdmin
 	}
+
 	fresh := &usermodel.User{
 		ID:          uuid.New().String(),
 		Email:       email,
@@ -197,6 +218,7 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 	if err := h.Runtime.Store.User.Put(c.UserContext(), fresh); err != nil {
 		return nil, err
 	}
+
 	_ = h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 		ID:          uuid.New().String(),
 		ActorUserID: fresh.ID,
@@ -211,6 +233,7 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 		ClientIP:   c.IP(),
 		OccurredAt: time.Now().UTC(),
 	})
+
 	return fresh, nil
 }
 
@@ -273,5 +296,6 @@ func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
+
 	return s[:n] + "..."
 }

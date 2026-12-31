@@ -169,11 +169,14 @@ func TestMatch(t *testing.T) {
 				if got != nil {
 					t.Fatalf("expected nil, got %q", got.Name)
 				}
+
 				return
 			}
+
 			if got == nil {
 				t.Fatalf("expected %q, got nil", c.want)
 			}
+
 			if got.Name != c.want {
 				t.Fatalf("expected %q, got %q", c.want, got.Name)
 			}
@@ -197,6 +200,7 @@ func assertLabels(t *testing.T, got, want []string) {
 	if len(got) != len(want) {
 		t.Fatalf("len mismatch: got %v, want %v", got, want)
 	}
+
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)

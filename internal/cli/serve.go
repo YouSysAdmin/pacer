@@ -52,6 +52,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("config invalid: %w", err)
 	}
@@ -70,7 +71,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}
-	defer db.Close()
+
+	defer func() { _ = db.Close() }()
 
 	// aws.disabled flips off all AWS integration for local UI dev.
 	// awscfg.Load + ec2.NewFromConfig are skipped. Runtime.EC2 stays
@@ -87,6 +89,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("aws config: %w", err)
 		}
+
 		ec2Client = ec2.NewFromConfig(awsCfg)
 
 		// TODO: AWS Pricing/IAM API always requires a "global" region - us-east-1
@@ -99,7 +102,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		pricingCfg.Region = "us-east-1"
 		priceFetcher = corepricing.New(ec2Client, pricing.NewFromConfig(pricingCfg), cfg.AWS.Region)
 	} else {
-		log.Warn("AWS integration disabled (aws.disabled=true): launch templates won't be materialized; pool create/update stamps a placeholder LT id; instance pricing will not be stamped")
+		log.Warn("AWS integration disabled (aws.disabled=true): launch templates won't be materialized, pool create/update stamps a placeholder LT id, instance pricing will not be stamped")
 	}
 
 	// github.disabled flips the tool into UI-only mode: skip loading
@@ -116,6 +119,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("github app: %w", err)
 		}
+
 		// Cache the latest actions/runner version up front so the
 		// first spawn doesn't hit the GitHub API. A failed first fetch
 		// keeps the resolver alive so the background loop can recover
@@ -133,6 +137,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		if cfg.Auth.OIDC.RequireEmailVerified != nil {
 			requireVerified = *cfg.Auth.OIDC.RequireEmailVerified
 		}
+
 		oidcProvider, err = pacoidc.New(context.Background(), pacoidc.Config{
 			Name:                 cfg.Auth.OIDC.Name,
 			Issuer:               cfg.Auth.OIDC.Issuer,
@@ -149,6 +154,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("oidc init: %w", err)
 		}
+
 		log.Info("auth: oidc enabled", "issuer", cfg.Auth.OIDC.Issuer, "client_id", cfg.Auth.OIDC.ClientID)
 	}
 
@@ -205,6 +211,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		if runnerRes != nil {
 			runnerRes.Start(bgCtx)
 		}
+
 		orch := orchestrator.New(rt)
 		reaper := orchestrator.NewReaper(rt)
 		// Expose the reaper through Runtime so the /api/reconcile
@@ -220,6 +227,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		queueMonitor := orchestrator.NewQueueMonitor(rt)
 		bgWG.Go(func() { queueMonitor.Run(bgCtx) })
 	}
+
 	// Prune webhook_deliveries on a daily cadence even in UI-only
 	// dev so the table doesn't grow during ad-hoc curl tests against
 	// /api/webhook. Cheap one-statement DELETE.
@@ -246,10 +254,12 @@ func runServe(cmd *cobra.Command, args []string) error {
 		// API + CreateFleet + audit writes) can take several seconds.
 		// Rushing past it would leave half-stamped jobs.
 		bgWG.Wait()
+
 		return srv.Shutdown()
 	case err := <-errCh:
 		cancelBG()
 		bgWG.Wait()
+
 		return err
 	}
 }
@@ -263,17 +273,21 @@ func bootstrapUser(ctx context.Context, rt *env.Runtime) error {
 	if err != nil {
 		return fmt.Errorf("count users: %w", err)
 	}
+
 	if count > 0 {
 		return nil
 	}
+
 	plain, err := authenticator.GeneratePassword()
 	if err != nil {
 		return fmt.Errorf("generate password: %w", err)
 	}
+
 	hash, err := authenticator.HashPassword(plain)
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)
 	}
+
 	u := &usermodel.User{
 		ID:           uuid.New().String(),
 		Email:        rt.Config.Auth.Local.Email,
@@ -284,6 +298,7 @@ func bootstrapUser(ctx context.Context, rt *env.Runtime) error {
 	if err := rt.Store.User.Put(ctx, u); err != nil {
 		return fmt.Errorf("put user: %w", err)
 	}
+
 	fmt.Fprintf(os.Stderr,
 		"\n========================================================\n"+
 			"AUTH BOOTSTRAP: created user %s\n"+
@@ -292,5 +307,6 @@ func bootstrapUser(ctx context.Context, rt *env.Runtime) error {
 			"========================================================\n\n",
 		u.Email, plain)
 	rt.Log.Info("auth: bootstrap user created", "email", u.Email, "user_id", u.ID)
+
 	return nil
 }

@@ -24,6 +24,7 @@ type fakeJobs struct {
 
 func (f *fakeJobs) WorkflowJob(context.Context, int64, string, string, int64) ([]byte, error) {
 	f.calls++
+
 	return []byte(f.body), f.err
 }
 
@@ -33,8 +34,10 @@ func queuedCreatedAt(t *testing.T, ghJobID int64, created time.Time) []byte {
 	if err := json.Unmarshal(workflowJobQueued("octocat/hello-world", ghJobID, []string{"self-hosted", "demo"}), &p); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
+
 	p["workflow_job"].(map[string]any)["created_at"] = created.UTC().Format(time.RFC3339)
 	b, _ := json.Marshal(p)
+
 	return b
 }
 
@@ -56,12 +59,14 @@ func TestWebhook_FailedDeliveryCanBeRedelivered(t *testing.T) {
 	if resp := h.post(t, body, hdr); resp.StatusCode != 500 {
 		t.Fatalf("broken store: want 500, got %d", resp.StatusCode)
 	}
+
 	exec(`ALTER TABLE jobs_gone RENAME TO jobs`)
 
 	resp := h.post(t, body, hdr)
 	if got := bodyOf(t, resp); resp.StatusCode != 200 || !strings.Contains(got, "enqueued") {
 		t.Fatalf("redelivery: %d %s", resp.StatusCode, got)
 	}
+
 	if got := bodyOf(t, h.post(t, body, hdr)); !strings.Contains(got, "duplicate") {
 		t.Fatalf("handled delivery must still dedup, got %s", got)
 	}
@@ -92,10 +97,12 @@ func TestWebhook_LateQueuedEventIsCheckedWithGitHub(t *testing.T) {
 			if resp.StatusCode != 200 {
 				t.Fatalf("status %d", resp.StatusCode)
 			}
+
 			n, err := h.rt.Store.Job.Count(t.Context(), jobmodel.ListFilter{})
 			if err != nil {
 				t.Fatalf("Count: %v", err)
 			}
+
 			if (n == 1) != tc.enqueued || tc.gh.calls != tc.calls {
 				t.Fatalf("jobs=%d calls=%d, want enqueued=%v calls=%d", n, tc.gh.calls, tc.enqueued, tc.calls)
 			}

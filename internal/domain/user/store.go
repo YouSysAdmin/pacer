@@ -36,6 +36,7 @@ func (s *Store) Get(ctx context.Context, email string) (*usermodel.User, error) 
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return u, err
 }
 
@@ -45,6 +46,7 @@ func (s *Store) GetByID(ctx context.Context, id string) (*usermodel.User, error)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return u, err
 }
 
@@ -54,11 +56,13 @@ func (s *Store) GetByOIDCSubject(ctx context.Context, sub string) (*usermodel.Us
 	if sub == "" {
 		return nil, nil
 	}
+
 	row := s.db.QueryRowContext(ctx, userSelect+` WHERE oidc_subject = ?`, sub)
 	u, err := scanUser(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return u, err
 }
 
@@ -69,12 +73,14 @@ func (s *Store) Put(ctx context.Context, u *usermodel.User) error {
 	if u.CreatedAt.IsZero() {
 		u.CreatedAt = time.Now()
 	}
+
 	u.CreatedAt = u.CreatedAt.UTC()
 	// Least privilege by default. Callers that mean admin (bootstrap
 	// user, first OIDC user) set it explicitly.
 	if u.Role == "" {
 		u.Role = usermodel.RoleUser
 	}
+
 	_, err := s.db.ExecContext(ctx, `
         INSERT INTO users (
             id, email, password_hash, oidc_subject, role, super_user, disabled,
@@ -97,11 +103,13 @@ func (s *Store) Put(ctx context.Context, u *usermodel.User) error {
 		dbutil.BoolInt(u.SuperUser), dbutil.BoolInt(u.Disabled),
 		u.RefreshVersion, u.CreatedAt, dbutil.NullTime(u.LastLoginAt),
 	)
+
 	return err
 }
 
 func (s *Store) Delete(ctx context.Context, email string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE email = ?`, email)
+
 	return err
 }
 
@@ -110,27 +118,32 @@ func (s *Store) List(ctx context.Context) ([]*usermodel.User, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 	var out []*usermodel.User
 	for rows.Next() {
 		u, err := scanUser(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, u)
 	}
+
 	return out, rows.Err()
 }
 
 func (s *Store) Count(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&n)
+
 	return n, err
 }
 
 func (s *Store) TouchLastLogin(ctx context.Context, email string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE users SET last_login_at = ? WHERE email = ?`, time.Now().UTC(), email)
+
 	return err
 }
 
@@ -145,6 +158,7 @@ func scanUser(r interface{ Scan(...any) error }) (*usermodel.User, error) {
 		&u.CreatedAt, &lastLogin); err != nil {
 		return nil, err
 	}
+
 	u.PasswordHash = passwordHash.String
 	u.OIDCSubject = oidcSubject.String
 	u.Role = usermodel.Role(role)
@@ -153,5 +167,6 @@ func scanUser(r interface{ Scan(...any) error }) (*usermodel.User, error) {
 	if lastLogin.Valid {
 		u.LastLoginAt = new(lastLogin.Time)
 	}
+
 	return &u, nil
 }

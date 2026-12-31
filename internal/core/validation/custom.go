@@ -21,6 +21,7 @@ func registerCustom(v *validator.Validate) {
 	// operator-supplied tag with the same prefix would shadow it.
 	_ = v.RegisterValidation("gha_safe", func(fl validator.FieldLevel) bool {
 		s := strings.TrimSpace(fl.Field().String())
+
 		return !strings.HasPrefix(strings.ToLower(s), "gha:")
 	})
 
@@ -33,6 +34,7 @@ func registerCustom(v *validator.Validate) {
 		if s == "" {
 			return true
 		}
+
 		for i, r := range s {
 			ok := false
 			switch {
@@ -43,10 +45,12 @@ func registerCustom(v *validator.Validate) {
 			case i > 0 && (r >= '0' && r <= '9' || r == '-'):
 				ok = true
 			}
+
 			if !ok {
 				return false
 			}
 		}
+
 		return true
 	})
 
@@ -60,6 +64,7 @@ func registerCustom(v *validator.Validate) {
 	// via env.Runtime, and validation must stay leaf-y.
 	_ = v.RegisterValidation("runner_label", func(fl validator.FieldLevel) bool {
 		s := strings.ToLower(fl.Field().String())
+
 		return strings.ContainsFunc(s, func(r rune) bool {
 			return (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_'
 		})
@@ -80,7 +85,9 @@ func registerCustom(v *validator.Validate) {
 		if strings.Count(s, "/") != 1 || strings.ContainsAny(s, " \t") {
 			return false
 		}
+
 		owner, name, _ := strings.Cut(s, "/")
+
 		return owner != "" && name != ""
 	})
 
@@ -108,6 +115,7 @@ func registerCustom(v *validator.Validate) {
 		if s == "" {
 			return false
 		}
+
 		return s == sanitizeLabel(s)
 	})
 }
@@ -131,5 +139,6 @@ func sanitizeLabel(s string) string {
 			}
 		}
 	}
+
 	return strings.TrimRight(b.String(), "-")
 }

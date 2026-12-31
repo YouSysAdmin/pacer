@@ -71,6 +71,7 @@ func New(ctx context.Context, cfg Config) (*Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("oidc discovery (%s): %w", cfg.Issuer, err)
 	}
+
 	return &Provider{
 		cfg: cfg,
 		oauth2: &oauth2.Config{
@@ -99,6 +100,7 @@ func (p *Provider) DisplayName() string {
 	if n := strings.TrimSpace(p.cfg.Name); n != "" {
 		return n
 	}
+
 	return p.IssuerHost()
 }
 
@@ -109,5 +111,6 @@ func (p *Provider) IssuerHost() string {
 	if err != nil || u.Host == "" {
 		return p.cfg.Issuer
 	}
+
 	return u.Host
 }

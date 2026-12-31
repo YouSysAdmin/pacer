@@ -23,10 +23,12 @@ func TestFlexBool_Decode(t *testing.T) {
 			t.Errorf("%s: %v", in, err)
 			continue
 		}
+
 		if bool(c.EmailVerified) != want {
 			t.Errorf("%s: want %v", in, want)
 		}
 	}
+
 	var c Claims
 	if err := json.Unmarshal([]byte(`{"email_verified":"yes"}`), &c); err == nil {
 		t.Error("garbage string must fail")

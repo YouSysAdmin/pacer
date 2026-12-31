@@ -62,9 +62,11 @@ func (in *input) Normalize() {
 		in.OrgName = ""
 		in.RunnerGroupID = 0
 	}
+
 	if in.MaxConcurrentRunners < 0 {
 		in.MaxConcurrentRunners = 0
 	}
+
 	if in.Tags == nil {
 		in.Tags = map[string]string{}
 	}
@@ -74,8 +76,10 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[input](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
+
 	p := &projectmodel.Project{
 		ID:                   uuid.New().String(),
 		Name:                 in.Name,
@@ -89,11 +93,13 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	if err := h.Runtime.Store.Project.Put(c.UserContext(), p); err != nil {
 		return response.Internal(c, err)
 	}
+
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionProjectCreated, "project", p.ID, audit.Detail(map[string]any{
 		"name":     p.Name,
 		"scope":    p.Scope,
 		"org_name": p.OrgName,
 	}))
+
 	return response.Created(c, p)
 }
 
@@ -111,14 +117,18 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if existing == nil {
 		return response.NotFound(c, "project not found")
 	}
+
 	in, err := validation.BindAndValidate[input](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
+
 	// Block scope flips that would orphan existing state. Repo-bound
 	// projects can't become org-scoped while bindings exist. Org
 	// projects can't switch back to repo while pools have queued/active
@@ -128,16 +138,19 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		if err != nil {
 			return response.Internal(c, err)
 		}
+
 		if len(repos) > 0 {
 			return response.BadRequest(c,
 				fmt.Sprintf("project has %d bound repos, unbind them before switching to org scope", len(repos)))
 		}
 	}
+
 	if existing.Scope == projectmodel.ScopeOrg && in.Scope == projectmodel.ScopeRepo {
 		active, err := h.Runtime.Store.Project.ConcurrentRunnerCount(c.UserContext(), existing.ID)
 		if err != nil {
 			return response.Internal(c, err)
 		}
+
 		if active > 0 {
 			return response.BadRequest(c,
 				fmt.Sprintf("project has %d active org-routed jobs, wait for them to finish before switching to repo scope", active))
@@ -171,6 +184,7 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		"tags_changed":         tagsChanged,
 		"pools_rematerialized": rematerialized,
 	}))
+
 	return response.Success(c, p)
 }
 
@@ -183,11 +197,14 @@ func (h *Handler) rematerializePools(ctx context.Context, p *projectmodel.Projec
 	if h.Runtime.EC2 == nil {
 		return 0 // dev mode: no real LTs to bump
 	}
+
 	pools, err := h.Runtime.Store.Pool.ListByProject(ctx, p.ID)
 	if err != nil {
 		slog.Error("project: list pools for rematerialize failed", "project_id", p.ID, "err", err)
+
 		return 0
 	}
+
 	var done int
 	for _, pl := range pools {
 		if err := h.rematerializeOne(ctx, pl, p); err != nil {
@@ -195,8 +212,10 @@ func (h *Handler) rematerializePools(ctx context.Context, p *projectmodel.Projec
 				"project_id", p.ID, "pool_id", pl.ID, "pool_name", pl.Name, "err", err)
 			continue
 		}
+
 		done++
 	}
+
 	return done
 }
 
@@ -205,14 +224,17 @@ func (h *Handler) rematerializeOne(ctx context.Context, pl *poolmodel.Pool, p *p
 	if h.Runtime.RunnerVersion != nil {
 		runnerVersion = h.Runtime.RunnerVersion.Resolve(pl.RunnerVersion)
 	}
+
 	bootstrapToken, _ := h.Runtime.BootstrapAPIToken.Load().(string)
 	if err := ec2lt.CreateOrUpdate(ctx, h.Runtime.EC2, h.Runtime.IAM, pl, p.Name, p.Tags,
 		h.Runtime.Config.Server.PublicURL, runnerVersion, bootstrapToken); err != nil {
 		return fmt.Errorf("ec2lt: %w", err)
 	}
+
 	if err := h.Runtime.Store.Pool.Put(ctx, pl); err != nil {
 		return fmt.Errorf("pool put: %w", err)
 	}
+
 	return nil
 }
 
@@ -222,9 +244,11 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if p == nil {
 		return response.NotFound(c, "project not found")
 	}
+
 	return response.Success(c, p)
 }
 
@@ -233,6 +257,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, ps)
 }
 
@@ -242,6 +267,7 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if p == nil {
 		return response.NotFound(c, "project not found")
 	}
@@ -255,27 +281,34 @@ func (h *Handler) Delete(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if inflight > 0 {
-		return response.BadRequest(c, fmt.Sprintf("project has %d active jobs; wait or cancel first", inflight))
+		return response.BadRequest(c, fmt.Sprintf("project has %d active jobs, wait or cancel first", inflight))
 	}
+
 	repos, err := h.Runtime.Store.Repo.ListByProject(c.UserContext(), id)
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if len(repos) > 0 {
-		return response.BadRequest(c, fmt.Sprintf("project has %d bound repos; unbind them first", len(repos)))
+		return response.BadRequest(c, fmt.Sprintf("project has %d bound repos, unbind them first", len(repos)))
 	}
+
 	pools, err := h.Runtime.Store.Pool.ListByProject(c.UserContext(), id)
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if len(pools) > 0 {
-		return response.BadRequest(c, fmt.Sprintf("project has %d pools; delete them first", len(pools)))
+		return response.BadRequest(c, fmt.Sprintf("project has %d pools, delete them first", len(pools)))
 	}
 
 	if err := h.Runtime.Store.Project.Delete(c.UserContext(), id); err != nil {
 		return response.Internal(c, err)
 	}
+
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionProjectDeleted, "project", id, "")
+
 	return response.NoContent(c)
 }

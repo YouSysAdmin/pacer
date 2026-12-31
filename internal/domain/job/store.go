@@ -24,8 +24,6 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
-var errNotImpl = errors.New("job.Store: not implemented yet")
-
 // ErrJobMissing is returned by lifecycle writes (StampSpawn, ...) when
 // the targeted job row no longer exists. Callers treat this as a
 // roll-back signal: the orchestrator unwinds an in-flight spawn.
@@ -49,20 +47,25 @@ func (s *Store) execTransition(ctx context.Context, id, query string, args ...an
 	if err != nil {
 		return err
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
+
 	if n > 0 {
 		return nil
 	}
+
 	var exists int
 	if err := s.db.QueryRowContext(ctx, `SELECT 1 FROM jobs WHERE id = ?`, id).Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrJobMissing
 		}
+
 		return err
 	}
+
 	return ErrStatusConflict
 }
 
@@ -76,6 +79,7 @@ func (s *Store) Put(ctx context.Context, j *jobmodel.Job) error {
 	if j.QueuedAt.IsZero() {
 		j.QueuedAt = time.Now()
 	}
+
 	j.QueuedAt = j.QueuedAt.UTC()
 	_, err := s.db.ExecContext(ctx, `
         INSERT INTO jobs (
@@ -93,6 +97,7 @@ func (s *Store) Put(ctx context.Context, j *jobmodel.Job) error {
 		dbutil.NullStr(j.FailureStage), dbutil.NullStr(j.FailureMessage),
 		j.Attempts, dbutil.NullTime(j.NextRetryAt), j.SenderLogin, string(j.Payload),
 	)
+
 	return err
 }
 
@@ -120,6 +125,7 @@ func (s *Store) GetByInstanceID(ctx context.Context, instanceID string) (*jobmod
 	if instanceID == "" {
 		return nil, nil
 	}
+
 	return s.scanOne(ctx,
 		`WHERE status NOT IN `+terminalStatuses+`
 		   AND (runner_instance_id = ?
@@ -146,6 +152,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (*jobmodel.Job, error)
 	if err != nil {
 		return nil, err
 	}
+
 	defer func() { _ = tx.Rollback() }()
 
 	var id string
@@ -186,16 +193,20 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (*jobmodel.Job, error)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
+
 		return nil, err
 	}
+
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE jobs SET status = 'claimed', claimed_at = ? WHERE id = ?`,
 		now, id); err != nil {
 		return nil, err
 	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+
 	// The deferred Rollback returns sql.ErrTxDone after a successful
 	// Commit. That's expected and the standard library treats it as a
 	// no-op, so the blank-identifier discard is intentional.
@@ -209,13 +220,16 @@ func (s *Store) StampSpawn(ctx context.Context, id, instanceID, callbackTokenHas
 	if err != nil {
 		return err
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
+
 	if n == 0 {
 		return ErrJobMissing
 	}
+
 	return nil
 }
 
@@ -225,7 +239,7 @@ func (s *Store) StampSpawn(ctx context.Context, id, instanceID, callbackTokenHas
 // Written to its own column rather than over instance_id, because the
 // two answer different questions and both have callers. instance_id
 // is where the job's own runner callbacks arrive from and what its
-// cost is billed against; runner_instance_id is where the work ran,
+// cost is billed against. runner_instance_id is where the work ran,
 // and it is what the reaper must consult before ending anything.
 //
 // They diverge whenever a pool runs more than one job at once: pool
@@ -265,6 +279,7 @@ func (s *Store) ConsumeBootstrap(ctx context.Context, instanceID string, ttl tim
 	if err != nil {
 		return "", "", err
 	}
+
 	defer func() { _ = tx.Rollback() }()
 
 	cutoff := now.Add(-ttl)
@@ -300,18 +315,23 @@ func (s *Store) ConsumeBootstrap(ctx context.Context, instanceID string, ttl tim
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", ErrBootstrapUnavailable
 		}
+
 		return "", "", err
 	}
+
 	if !btok.Valid || btok.String == "" {
 		return "", "", ErrBootstrapUnavailable
 	}
+
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE jobs SET bootstrap_token = NULL WHERE id = ?`, id); err != nil {
 		return "", "", err
 	}
+
 	if err := tx.Commit(); err != nil {
 		return "", "", err
 	}
+
 	return btok.String, id, nil
 }
 
@@ -320,6 +340,7 @@ func (s *Store) ConsumeBootstrap(ctx context.Context, instanceID string, ttl tim
 // second Register call cannot resurrect or double-start a job.
 func (s *Store) MarkRunning(ctx context.Context, id, instanceID string, now time.Time) error {
 	now = dbutil.UTC(now)
+
 	return s.execTransition(ctx, id,
 		`UPDATE jobs SET status = 'running', instance_id = COALESCE(?, instance_id), started_at = ?
 		 WHERE id = ? AND status IN ('queued','claimed','starting')`,
@@ -337,6 +358,7 @@ func (s *Store) UpdatePayload(ctx context.Context, id string, payload []byte) er
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE jobs SET payload = ? WHERE id = ?`,
 		string(payload), id)
+
 	return err
 }
 
@@ -352,6 +374,7 @@ func (s *Store) UpdatePayloadIfRunning(ctx context.Context, id string, payload [
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE jobs SET payload = ? WHERE id = ? AND status = 'running'`,
 		string(payload), id)
+
 	return err
 }
 
@@ -382,6 +405,7 @@ const costSubquery = `(
 // terminal state are left untouched and ErrStatusConflict is returned.
 func (s *Store) MarkCompleted(ctx context.Context, id string, now time.Time) error {
 	now = dbutil.UTC(now)
+
 	return s.execTransition(ctx, id,
 		`UPDATE jobs SET status = 'completed', completed_at = ?,
 		    estimated_cost_usd = `+costSubquery+`
@@ -393,6 +417,7 @@ func (s *Store) MarkCompleted(ctx context.Context, id string, now time.Time) err
 // Same terminal-state guard as MarkCompleted.
 func (s *Store) MarkFailed(ctx context.Context, id, stage, message string, now time.Time) error {
 	now = dbutil.UTC(now)
+
 	return s.execTransition(ctx, id,
 		`UPDATE jobs SET status = 'failed', failure_stage = ?, failure_message = ?,
 		    completed_at = ?,
@@ -409,6 +434,7 @@ func (s *Store) MarkFailed(ctx context.Context, id, stage, message string, now t
 // cancelled it" without parsing failure_message.
 func (s *Store) MarkCancelled(ctx context.Context, id, stage, message string, now time.Time) error {
 	now = dbutil.UTC(now)
+
 	return s.execTransition(ctx, id,
 		`UPDATE jobs SET status = 'cancelled', failure_stage = ?, failure_message = ?,
 		    completed_at = ?,
@@ -436,6 +462,7 @@ func (s *Store) MarkConcluded(ctx context.Context, id, conclusion string, now ti
 // Same lifecycle as MarkFailed otherwise.
 func (s *Store) MarkFailedWithLog(ctx context.Context, id, stage, message, log string, now time.Time) error {
 	now = dbutil.UTC(now)
+
 	return s.execTransition(ctx, id,
 		`UPDATE jobs SET status = 'failed', failure_stage = ?, failure_message = ?,
 		    failure_log = ?, completed_at = ?,
@@ -461,13 +488,16 @@ func (s *Store) AttachFailureLog(ctx context.Context, id, stage, message, log st
 	if err != nil {
 		return err
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return err
 	}
+
 	if n == 0 {
 		return ErrJobMissing
 	}
+
 	return nil
 }
 
@@ -476,6 +506,7 @@ func (s *Store) AttachFailureLog(ctx context.Context, id, stage, message, log st
 // the reaper only records the instance side in that case.
 func (s *Store) MarkReaped(ctx context.Context, id string, now time.Time) error {
 	now = dbutil.UTC(now)
+
 	return s.execTransition(ctx, id,
 		`UPDATE jobs SET status = 'reaped', completed_at = ?,
 		    estimated_cost_usd = `+costSubquery+`
@@ -501,7 +532,9 @@ func (s *Store) ReclaimStale(ctx context.Context, cutoff time.Time) (int, error)
 	if err != nil {
 		return 0, err
 	}
+
 	n, err := res.RowsAffected()
+
 	return int(n), err
 }
 
@@ -528,6 +561,7 @@ func (s *Store) Reschedule(ctx context.Context, id string, attempts int, nextRet
             next_retry_at = ?
         WHERE id = ?
     `, attempts, nextRetryAt, id)
+
 	return err
 }
 
@@ -551,15 +585,18 @@ func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 	var out []*jobmodel.Job
 	for rows.Next() {
 		j, err := scanJobRow(rows)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, j)
 	}
+
 	return out, rows.Err()
 }
 
@@ -596,9 +633,11 @@ func (s *Store) List(ctx context.Context, f jobmodel.ListFilter) ([]*jobmodel.Jo
 	if limit <= 0 {
 		limit = 100
 	}
+
 	if limit > 500 {
 		limit = 500
 	}
+
 	offset := max(f.Offset, 0)
 
 	where, args := buildJobWhere(f)
@@ -609,7 +648,8 @@ func (s *Store) List(ctx context.Context, f jobmodel.ListFilter) ([]*jobmodel.Jo
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 
 	var out []*jobmodel.Job
 	for rows.Next() {
@@ -617,8 +657,10 @@ func (s *Store) List(ctx context.Context, f jobmodel.ListFilter) ([]*jobmodel.Jo
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, j)
 	}
+
 	return out, rows.Err()
 }
 
@@ -630,7 +672,7 @@ func (s *Store) List(ctx context.Context, f jobmodel.ListFilter) ([]*jobmodel.Jo
 // unbounded growth lives - and deleting the rows instead would tear
 // holes in the cost and runtime rollups, which read the jobs table
 // directly. An operator debugging a month-old failure has lost the
-// log by then anyway; an operator asking what last quarter cost has
+// log by then anyway. An operator asking what last quarter cost has
 // not lost the answer.
 //
 // Gated on completed_at so an in-flight job cannot have its log
@@ -649,10 +691,12 @@ func (s *Store) ClearLogsOlderThan(ctx context.Context, cutoff time.Time) (int, 
 	if err != nil {
 		return 0, err
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return 0, err
 	}
+
 	return int(n), nil
 }
 
@@ -665,6 +709,7 @@ func (s *Store) Count(ctx context.Context, f jobmodel.ListFilter) (int, error) {
 	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs"+where, args...).Scan(&n); err != nil {
 		return 0, err
 	}
+
 	return n, nil
 }
 
@@ -679,21 +724,26 @@ func buildJobWhere(f jobmodel.ListFilter) (string, []any) {
 		conds = append(conds, "status = ?")
 		args = append(args, string(f.Status))
 	}
+
 	if f.ProjectID != "" {
 		conds = append(conds, "project_id = ?")
 		args = append(args, f.ProjectID)
 	}
+
 	if f.PoolID != "" {
 		conds = append(conds, "pool_id = ?")
 		args = append(args, f.PoolID)
 	}
+
 	if f.Repo != "" {
 		conds = append(conds, "repo_full_name = ?")
 		args = append(args, f.Repo)
 	}
+
 	if len(conds) == 0 {
 		return "", args
 	}
+
 	return " WHERE " + strings.Join(conds, " AND "), args
 }
 
@@ -731,6 +781,7 @@ func (s *Store) scanOne(ctx context.Context, where string, args ...any) (*jobmod
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	return j, err
 }
 
@@ -748,6 +799,7 @@ func scanJobRow(r interface{ Scan(...any) error }) (*jobmodel.Job, error) {
 		&j.Attempts, &nextRetryAt, &senderLogin, &payload, &bootstrapTok); err != nil {
 		return nil, err
 	}
+
 	_ = bootstrapTok // raw token is read-and-cleared via ConsumeBootstrap. Not surfaced on the model
 	j.SenderLogin = senderLogin
 	j.PoolID = poolID.String
@@ -761,19 +813,25 @@ func scanJobRow(r interface{ Scan(...any) error }) (*jobmodel.Job, error) {
 	if claimedAt.Valid {
 		j.ClaimedAt = new(claimedAt.Time)
 	}
+
 	if startedAt.Valid {
 		j.StartedAt = new(startedAt.Time)
 	}
+
 	if completedAt.Valid {
 		j.CompletedAt = new(completedAt.Time)
 	}
+
 	if costUSD.Valid {
 		j.EstimatedCostUSD = new(costUSD.Float64)
 	}
+
 	if nextRetryAt.Valid {
 		j.NextRetryAt = new(nextRetryAt.Time)
 	}
+
 	j.Payload = []byte(payload)
+
 	return &j, nil
 }
 
@@ -814,6 +872,7 @@ func (s *Store) FinalizeCost(ctx context.Context, instanceID string) error {
               AND i.price_per_hour IS NOT NULL
           )
     `, instanceID)
+
 	return err
 }
 
@@ -832,7 +891,7 @@ func (s *Store) FinalizeCost(ctx context.Context, instanceID string) error {
 // renderer pads zero-bars for the missing days if it wants a
 // continuous axis.
 // projectID narrows the chart to one project (the console's scope
-// selector); empty means every project.
+// selector). Empty means every project.
 func (s *Store) StatusTimeseries(ctx context.Context, from, to time.Time, projectID string) ([]jobmodel.DayBucket, error) {
 	from = dbutil.UTC(from)
 	to = dbutil.UTC(to)
@@ -842,6 +901,7 @@ func (s *Store) StatusTimeseries(ctx context.Context, from, to time.Time, projec
 		scope = "\n          AND j.project_id = ?"
 		args = append(args, projectID)
 	}
+
 	rows, err := s.db.QueryContext(ctx, `
         SELECT substr(j.completed_at, 1, 10)                           AS day,
                SUM(CASE WHEN j.status = 'completed' THEN 1 ELSE 0 END) AS completed,
@@ -859,7 +919,8 @@ func (s *Store) StatusTimeseries(ctx context.Context, from, to time.Time, projec
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+
+	defer func() { _ = rows.Close() }()
 
 	var out []jobmodel.DayBucket
 	for rows.Next() {
@@ -867,7 +928,9 @@ func (s *Store) StatusTimeseries(ctx context.Context, from, to time.Time, projec
 		if err := rows.Scan(&b.Day, &b.Completed, &b.Failed, &b.Cancelled, &b.Reaped); err != nil {
 			return nil, err
 		}
+
 		out = append(out, b)
 	}
+
 	return out, rows.Err()
 }

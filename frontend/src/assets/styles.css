@@ -11,7 +11,7 @@
    1. COLOUR MEANS STATUS, NEVER BRAND. The accent ramp is achromatic,
       so green, amber, red and blue are the only hues on screen and
       each one carries a meaning. A runner console is a page of
-      statuses; the chevrons in the brand mark are the one deliberate
+      statuses. The chevrons in the brand mark are the one deliberate
       exception.
    2. Brand and status ramps are FILLS. Never use one as text on a
       neutral surface - 500 and 600 do not reach 4.5:1 either way.
@@ -697,7 +697,7 @@ option::checkmark {
    It sized h2 alone, and five card headings across four pages were
    written as h3 - so those rendered at the browser's own 18.72px/700
    beside 49 others at 14px/600, and nothing said so. The markup is h2
-   everywhere now; this is what stops the next h3 from being visible. */
+   everywhere now. This is what stops the next h3 from being visible. */
 .card-header h1,
 .card-header h2,
 .card-header h3,
@@ -1496,7 +1496,7 @@ input[type='checkbox']:checked::before {
 
 /* A control in a TOOLBAR sizes to its content, not to the row.
    .form-input and .form-select are 100% wide because a form row gives
-   each field a column of its own; dropped into a flex strip that width
+   each field a column of its own. Dropped into a flex strip that width
    makes every control demand the whole line, so a filter bar or a page
    header with three controls wrapped one per row with the rest of the
    strip empty beside it. The .w-* utilities still cap them. */

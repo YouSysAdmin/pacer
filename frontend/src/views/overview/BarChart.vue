@@ -85,7 +85,7 @@ function dayLabel(s: string): string {
   height: 100%;
 }
 
-/* The column is the success colour; the failed share is painted over
+/* The column is the success colour. The failed share is painted over
    its top so one bar carries both numbers. */
 .bar {
   display: flex;

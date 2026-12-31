@@ -14,7 +14,8 @@ func TestOpen_AppliesMigrationsAndIndexes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+
+	defer func() { _ = db.Close() }()
 	var n int
 	err = db.DB().QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_jobs_instance_id'`).Scan(&n)

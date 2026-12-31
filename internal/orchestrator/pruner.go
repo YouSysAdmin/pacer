@@ -49,6 +49,7 @@ func (p *Pruner) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			slog.Info("pruner stopping")
+
 			return
 		case <-t.C:
 			p.safeTick(ctx)
@@ -63,6 +64,7 @@ func (p *Pruner) Run(ctx context.Context) {
 func (p *Pruner) safeTick(ctx context.Context) {
 	_ = safeTick(p.Runtime, prunerHealthComponent, func() error {
 		p.Tick(ctx)
+
 		return nil
 	})
 }

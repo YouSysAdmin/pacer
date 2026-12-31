@@ -39,6 +39,7 @@ func newApp(t *testing.T, cfg *env.Config) (*fiber.App, *env.Runtime) {
 	app.Post("/api/auth/logout", h.Logout)
 	app.Get("/api/auth/me", h.Me)
 	app.Get("/api/auth/info", h.Info)
+
 	return app, rt
 }
 
@@ -55,6 +56,7 @@ func seedUser(t *testing.T, rt *env.Runtime, email, password string, disabled bo
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := rt.Store.User.Put(t.Context(), &usermodel.User{
 		ID: "u-" + email, Email: email, PasswordHash: hash, Role: usermodel.RoleAdmin, Disabled: disabled,
 	}); err != nil {
@@ -71,6 +73,7 @@ func postLogin(t *testing.T, app *fiber.App, email, password string) *http.Respo
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return resp
 }
 
@@ -80,6 +83,7 @@ func sessionCookie(resp *http.Response) *http.Cookie {
 			return c
 		}
 	}
+
 	return nil
 }
 
@@ -91,17 +95,21 @@ func TestLogin_HappyPath_SetsSecureCookieOverHTTPS(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
+
 	ck := sessionCookie(resp)
 	if ck == nil || ck.Value == "" {
 		t.Fatal("session cookie missing")
 	}
+
 	if !ck.HttpOnly || !ck.Secure || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" {
 		t.Fatalf("cookie flags: %+v", ck)
 	}
+
 	claims, err := authenticator.ParseToken(jwtSecret, ck.Value)
 	if err != nil || claims.UserID != "u-ops@example.com" {
 		t.Fatalf("cookie is not a valid session: %v %+v", err, claims)
 	}
+
 	var body struct {
 		User struct {
 			Email        string `json:"email"`
@@ -112,6 +120,7 @@ func TestLogin_HappyPath_SetsSecureCookieOverHTTPS(t *testing.T) {
 	if body.User.Email != "ops@example.com" || body.User.PasswordHash != "" {
 		t.Fatalf("body leaks or is wrong: %+v", body)
 	}
+
 	u, _ := rt.Store.User.Get(t.Context(), "ops@example.com")
 	if u.LastLoginAt == nil {
 		t.Fatal("last_login_at not touched")
@@ -141,19 +150,23 @@ func TestLogin_Rejections_UniformAndAudited(t *testing.T) {
 		if resp.StatusCode != 401 {
 			t.Fatalf("%s: want 401, got %d", name, resp.StatusCode)
 		}
+
 		var b map[string]any
 		_ = json.NewDecoder(resp.Body).Decode(&b)
 		if b["error"] != "invalid credentials" {
 			t.Fatalf("%s: non-uniform error %v", name, b)
 		}
+
 		if sessionCookie(resp) != nil {
 			t.Fatalf("%s: cookie must not be set", name)
 		}
 	}
+
 	entries, err := rt.Store.Audit.List(t.Context(), auditmodel.ListFilter{Action: auditmodel.ActionLoginFailed, Limit: 10})
 	if err != nil || len(entries) != 3 {
 		t.Fatalf("want 3 login_failed audit rows, got %d (%v)", len(entries), err)
 	}
+
 	for _, e := range entries {
 		if strings.Contains(e.Detail, "right-pass") || strings.Contains(e.Detail, "wrong-pass") {
 			t.Fatalf("audit row leaks password material: %s", e.Detail)
@@ -166,9 +179,11 @@ func TestLogin_ValidationAndDisabledLocal(t *testing.T) {
 	if resp := postLogin(t, app, "not-an-email", "x"); resp.StatusCode != 400 {
 		t.Fatalf("bad email: want 400, got %d", resp.StatusCode)
 	}
+
 	if resp := postLogin(t, app, "a@b.co", ""); resp.StatusCode != 400 {
 		t.Fatalf("empty password: want 400, got %d", resp.StatusCode)
 	}
+
 	cfg := localCfg("https://pacer.example.com")
 	cfg.Auth.Local.Enabled = false
 	app, _ = newApp(t, cfg)
@@ -183,6 +198,7 @@ func TestLogout_ExpiresCookie(t *testing.T) {
 	if resp.StatusCode != 204 {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
+
 	ck := sessionCookie(resp)
 	if ck == nil || ck.Value != "" || !ck.Expires.Before(time.Now()) {
 		t.Fatalf("logout must clear the cookie with a past expiry: %+v", ck)
@@ -195,6 +211,7 @@ func TestMe_Shapes(t *testing.T) {
 	if resp.StatusCode != 401 {
 		t.Fatalf("no session: want 401, got %d", resp.StatusCode)
 	}
+
 	cfg := localCfg("")
 	cfg.Auth.Disabled = true
 	app, _ = newApp(t, cfg)
@@ -214,6 +231,7 @@ func TestInfo_Shapes(t *testing.T) {
 	if b["local_enabled"] != true || b["oidc_enabled"] != false {
 		t.Fatalf("info %v", b)
 	}
+
 	if _, ok := b["oidc_label"]; ok {
 		t.Fatal("oidc_label must be absent without a provider")
 	}
@@ -238,6 +256,7 @@ func discoveryServer(t *testing.T) *httptest.Server {
 			"id_token_signing_alg_values_supported": ["RS256"]
 		}`, srv.URL, srv.URL+"/authorize", srv.URL+"/token", srv.URL+"/jwks")
 	})
+
 	return srv
 }
 
@@ -250,6 +269,7 @@ func oidcCfg(t *testing.T, name, issuer string) (*env.Config, *pacoidc.Provider)
 	if err != nil {
 		t.Fatalf("provider: %v", err)
 	}
+
 	return &env.Config{
 		Server: env.ServerConfig{PublicURL: "https://pacer.example.com"},
 		Auth: env.AuthConfig{

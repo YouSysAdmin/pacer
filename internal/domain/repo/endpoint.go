@@ -45,6 +45,7 @@ func (h *Handler) Bind(c *fiber.Ctx) error {
 	in, err := validation.BindAndValidate[bindInput](c)
 	if err != nil {
 		fes := validation.Humanize(err)
+
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
 	}
 
@@ -54,12 +55,14 @@ func (h *Handler) Bind(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if p == nil {
 		return response.BadRequest(c, "project_id does not exist")
 	}
+
 	if p.Scope == projectmodel.ScopeOrg {
 		return response.BadRequest(c,
-			"project is org-scoped; webhooks for the org route via repository.owner.login - no per-repo binding needed")
+			"project is org-scoped, webhooks for the org route via repository.owner.login - no per-repo binding needed")
 	}
 
 	r := &repomodel.Repo{
@@ -72,9 +75,11 @@ func (h *Handler) Bind(c *fiber.Ctx) error {
 	if err := h.Runtime.Store.Repo.Put(c.UserContext(), r); err != nil {
 		return response.Internal(c, err)
 	}
+
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionRepoBound, "repo", r.FullName, audit.Detail(map[string]any{
 		"project_id": r.ProjectID,
 	}))
+
 	return response.Created(c, r)
 }
 
@@ -84,9 +89,11 @@ func (h *Handler) Get(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if r == nil {
 		return response.NotFound(c, "repo not bound")
 	}
+
 	return response.Success(c, r)
 }
 
@@ -95,6 +102,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, rs)
 }
 
@@ -104,6 +112,7 @@ func (h *Handler) ListByProject(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	return response.Success(c, rs)
 }
 
@@ -113,12 +122,16 @@ func (h *Handler) Unbind(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if r == nil {
 		return response.NotFound(c, "repo not bound")
 	}
+
 	if err := h.Runtime.Store.Repo.Delete(c.UserContext(), fullName); err != nil {
 		return response.Internal(c, err)
 	}
+
 	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionRepoUnbound, "repo", fullName, "")
+
 	return response.NoContent(c)
 }

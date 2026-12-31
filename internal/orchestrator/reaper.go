@@ -47,15 +47,18 @@ const ReapInterval = 60 * time.Second
 
 type Reaper struct {
 	Runtime *env.Runtime
+
 	// mu serializes sweeps: the background ticker and the manual
 	// /api/reconcile endpoint both call Tick, and two overlapping
 	// sweeps over the same alive-instance snapshot would duplicate
 	// side effects (TerminateInstances, audit rows, GitHub runner
 	// deletes) and race their Health verdicts.
 	mu sync.Mutex
+
 	// gh answers what GitHub thinks of a job. nil disables the orphan
 	// sweep, and dead hosts then fail their job directly.
 	gh workflowJobFetcher
+
 	// runners removes registrations of dead hosts. nil skips it.
 	runners runnerDeleter
 }
@@ -73,6 +76,7 @@ func NewReaper(rt *env.Runtime) *Reaper {
 		r.gh = rt.GHApp
 		r.runners = rt.GHApp
 	}
+
 	return r
 }
 
@@ -110,6 +114,7 @@ func (r *Reaper) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			slog.Info("reaper stopping")
+
 			return
 		case <-t.C:
 			_, _ = r.Tick(ctx)
@@ -130,8 +135,10 @@ func (r *Reaper) Tick(ctx context.Context) (checked int, err error) {
 	err = safeTick(r.Runtime, healthComponent, func() error {
 		c, e := r.doTick(ctx)
 		checked = c
+
 		return e
 	})
+
 	return checked, err
 }
 
@@ -148,9 +155,11 @@ func safeTick(rt *env.Runtime, component string, do func() error) (err error) {
 			if rt != nil && rt.Health != nil {
 				rt.Health.Set(component, fmt.Sprintf("panic: %v", rec))
 			}
+
 			err = fmt.Errorf("%s panic: %v", component, rec)
 		}
 	}()
+
 	return do()
 }
 
@@ -166,8 +175,10 @@ func (r *Reaper) doTick(ctx context.Context) (int, error) {
 	insts, err := r.Runtime.Store.Instance.ListAlive(ctx)
 	if err != nil {
 		slog.Error("reaper: list alive failed", "err", err)
+
 		return 0, err
 	}
+
 	if len(insts) == 0 {
 		// Nothing alive means nothing to reconcile: not evidence the
 		// EC2 path is healthy, so we don't touch Health here.
@@ -194,10 +205,12 @@ func (r *Reaper) doTick(ctx context.Context) (int, error) {
 			r.markLost(ctx, i, d)
 			continue
 		}
+
 		if err := r.maybeReap(ctx, i); err != nil {
 			slog.Error("reaper: failed", "instance_id", i.ID, "err", err)
 		}
 	}
+
 	return len(insts), nil
 }
 
@@ -256,6 +269,7 @@ func checkEC2HealthVia(ctx context.Context, c ec2API, h *health.Health, insts []
 	if len(insts) == 0 {
 		return view
 	}
+
 	ids := make([]string, 0, len(insts))
 	for _, i := range insts {
 		ids = append(ids, i.ID)
@@ -269,15 +283,17 @@ func checkEC2HealthVia(ctx context.Context, c ec2API, h *health.Health, insts []
 		if h != nil {
 			h.Clear(healthComponent)
 		}
+
 		return view
 	}
 
 	ae, ok := errors.AsType[smithy.APIError](err)
 	if !ok || ae.ErrorCode() != "InvalidInstanceID.NotFound" {
-		slog.Warn("reaper: describe instances failed; skipping ec2 health pass", "err", err)
+		slog.Warn("reaper: describe instances failed, skipping ec2 health pass", "err", err)
 		if h != nil {
 			h.Set(healthComponent, fmt.Sprintf("describe instances failed: %v", err))
 		}
+
 		return view
 	}
 
@@ -285,28 +301,34 @@ func checkEC2HealthVia(ctx context.Context, c ec2API, h *health.Health, insts []
 	for _, id := range missing {
 		view.Dead[id] = deadState{} // empty StateName - vanished from AWS
 	}
+
 	remaining := excludeIDs(ids, missing)
 	if len(remaining) == 0 {
 		if h != nil {
 			h.Clear(healthComponent)
 		}
+
 		return view
 	}
+
 	resp2, err2 := c.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
 		InstanceIds: remaining,
 	})
 	if err2 != nil {
-		slog.Warn("reaper: describe instances retry failed; partial ec2 health pass",
+		slog.Warn("reaper: describe instances retry failed, partial ec2 health pass",
 			"err", err2, "missing", len(missing), "remaining", len(remaining))
 		if h != nil {
 			h.Set(healthComponent, fmt.Sprintf("describe instances retry failed: %v", err2))
 		}
+
 		return view
 	}
+
 	mergeSweep(&view, resp2)
 	if h != nil {
 		h.Clear(healthComponent)
 	}
+
 	return view
 }
 
@@ -317,9 +339,11 @@ func mergeSweep(view *sweepView, resp *ec2.DescribeInstancesOutput) {
 			if id == "" {
 				continue
 			}
+
 			if inst.State == nil {
 				continue
 			}
+
 			switch inst.State.Name {
 			case ec2types.InstanceStateNameTerminated,
 				ec2types.InstanceStateNameStopping,
@@ -330,6 +354,7 @@ func mergeSweep(view *sweepView, resp *ec2.DescribeInstancesOutput) {
 					ds.StateReasonCode = aws.ToString(inst.StateReason.Code)
 					ds.StateReason = aws.ToString(inst.StateReason.Message)
 				}
+
 				view.Dead[id] = ds
 			default:
 				// pending / running / anything else AWS confirms is
@@ -352,11 +377,13 @@ func parseNotFoundIDs(msg string) []string {
 	if !ok {
 		return nil
 	}
+
 	rest := after
 	before0, _, ok0 := strings.Cut(rest, "'")
 	if !ok0 {
 		return nil
 	}
+
 	var out []string
 	for p := range strings.SplitSeq(before0, ",") {
 		p = strings.TrimSpace(p)
@@ -364,6 +391,7 @@ func parseNotFoundIDs(msg string) []string {
 			out = append(out, p)
 		}
 	}
+
 	return out
 }
 
@@ -371,16 +399,19 @@ func excludeIDs(all, drop []string) []string {
 	if len(drop) == 0 {
 		return all
 	}
+
 	dropSet := make(map[string]struct{}, len(drop))
 	for _, d := range drop {
 		dropSet[d] = struct{}{}
 	}
+
 	out := make([]string, 0, len(all))
 	for _, x := range all {
 		if _, skip := dropSet[x]; !skip {
 			out = append(out, x)
 		}
 	}
+
 	return out
 }
 
@@ -416,6 +447,7 @@ func (r *Reaper) markLost(ctx context.Context, i *instance.Instance, d deadState
 		if err := r.Runtime.Store.Job.MarkFailed(ctx, j.ID, "ec2", msg, now); err != nil {
 			slog.Error("reaper: mark job failed write failed", "job_id", j.ID, "err", err)
 		}
+
 		_ = r.Runtime.Store.Audit.Put(ctx, &audit.Entry{
 			ID:         uuid.New().String(),
 			Action:     audit.ActionJobFailed,
@@ -449,6 +481,7 @@ func (r *Reaper) markLost(ctx context.Context, i *instance.Instance, d deadState
 			poolName = pl.Name
 		}
 	}
+
 	_ = r.Runtime.Store.Audit.Put(ctx, &audit.Entry{
 		ID:         uuid.New().String(),
 		Action:     audit.ActionInstanceLost,
@@ -483,14 +516,18 @@ func terminateLostVia(ctx context.Context, c ec2API, id string, d deadState) boo
 	default:
 		return false
 	}
+
 	if _, err := c.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
 		InstanceIds: []string{id},
 	}); err != nil {
-		slog.Warn("reaper: terminate of stopped instance failed; clean up via EC2 console",
+		slog.Warn("reaper: terminate of stopped instance failed, clean up via EC2 console",
 			"instance_id", id, "aws_state", d.StateName, "err", err)
+
 		return true
 	}
+
 	slog.Info("reaper: terminated stopped instance", "instance_id", id, "aws_state", d.StateName)
+
 	return true
 }
 
@@ -520,12 +557,15 @@ func (r *Reaper) jobOnInstance(ctx context.Context, i *instance.Instance) *jobmo
 	j, err := r.Runtime.Store.Job.GetByInstanceID(ctx, i.ID)
 	if err != nil {
 		slog.Error("reaper: lookup job on instance failed", "instance_id", i.ID, "err", err)
+
 		return nil
 	}
+
 	if j == nil && i.JobID != "" {
 		slog.Info("reaper: instance holds no live job",
 			"instance_id", i.ID, "launched_for", i.JobID)
 	}
+
 	return j
 }
 
@@ -554,10 +594,12 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 		// Pre-pools instance - skip. Operator can clean up via console.
 		return nil
 	}
+
 	pl, err := r.Runtime.Store.Pool.Get(ctx, i.PoolID)
 	if err != nil {
 		return err
 	}
+
 	// A deleted pool must not leave its instances unreapable. Fall
 	// back to the global cap so they are still terminated eventually.
 	poolName := "<deleted>"
@@ -594,6 +636,7 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 	if err := r.Runtime.Store.Instance.UpdateState(ctx, i.ID, instance.StateReaped, now); err != nil {
 		slog.Error("reaper: update instance state failed", "err", err)
 	}
+
 	// Only the job actually on this host gets reaped. jobOnInstance
 	// returns nil when the host is running nobody's work, and then the
 	// termination above stands on its own.
@@ -611,6 +654,7 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 			slog.Error("reaper: mark job reaped failed", "err", err)
 		}
 	}
+
 	// Now that terminated_at is stamped, refine the cost stamp from
 	// the workflow-completion estimate (which missed the time spent
 	// stuck) to the actual billable window. Best-effort: a NULL
@@ -618,6 +662,7 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 	if err := r.Runtime.Store.Job.FinalizeCost(ctx, i.ID); err != nil {
 		slog.Warn("reaper: finalize cost failed", "instance_id", i.ID, "err", err)
 	}
+
 	if err := r.Runtime.Store.Audit.Put(ctx, &audit.Entry{
 		ID:         uuid.New().String(),
 		Action:     audit.ActionInstanceReaped,
@@ -632,6 +677,7 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 	}); err != nil {
 		slog.Warn("reaper: audit write failed", "instance_id", i.ID, "err", err)
 	}
+
 	return nil
 }
 
@@ -652,33 +698,42 @@ func (r *Reaper) deleteGitHubRunner(ctx context.Context, i *instance.Instance) {
 	if i.GHRunnerID == 0 || i.JobID == "" || r.runners == nil {
 		return
 	}
+
 	j, err := r.Runtime.Store.Job.Get(ctx, i.JobID)
 	if err != nil || j == nil {
 		slog.Warn("reaper: launch job lookup for runner-delete failed",
 			"instance_id", i.ID, "job_id", i.JobID, "err", err)
+
 		return
 	}
+
 	proj, err := r.Runtime.Store.Project.Get(ctx, j.ProjectID)
 	if err != nil || proj == nil {
 		if err != nil {
 			slog.Warn("reaper: project lookup for runner-delete failed",
 				"instance_id", i.ID, "project_id", j.ProjectID, "err", err)
 		}
+
 		return
 	}
+
 	if proj.Scope == projectmodel.ScopeOrg {
 		if err := r.runners.DeleteRunnerOrg(ctx, j.InstallationID, proj.OrgName, i.GHRunnerID); err != nil {
 			slog.Warn("reaper: delete runner (org) failed",
 				"instance_id", i.ID, "gh_runner_id", i.GHRunnerID, "org", proj.OrgName, "err", err)
 		}
+
 		return
 	}
+
 	owner, name, splitErr := splitRepoFullName(j.RepoFullName)
 	if splitErr != nil {
-		slog.Warn("reaper: malformed repo full_name; skipping runner-delete",
+		slog.Warn("reaper: malformed repo full_name, skipping runner-delete",
 			"instance_id", i.ID, "repo", j.RepoFullName, "err", splitErr)
+
 		return
 	}
+
 	if err := r.runners.DeleteRunnerRepo(ctx, j.InstallationID, owner, name, i.GHRunnerID); err != nil {
 		slog.Warn("reaper: delete runner (repo) failed",
 			"instance_id", i.ID, "gh_runner_id", i.GHRunnerID, "repo", j.RepoFullName, "err", err)
@@ -690,5 +745,6 @@ func splitRepoFullName(s string) (owner, name string, err error) {
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return "", "", fmt.Errorf("malformed repo full_name %q", s)
 	}
+
 	return parts[0], parts[1], nil
 }

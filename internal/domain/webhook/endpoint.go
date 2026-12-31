@@ -37,6 +37,7 @@ type JobFetcher interface {
 
 type Handler struct {
 	Runtime *env.Runtime
+
 	// GH confirms that a late queued event is still current. Optional.
 	GH JobFetcher
 }
@@ -59,6 +60,7 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 	sig := c.Get("X-Hub-Signature-256")
 	if !verifySignature(h.Runtime.Config.GitHub.WebhookSecret, body, sig) {
 		slog.Warn("webhook signature invalid", "delivery", c.Get("X-GitHub-Delivery"))
+
 		return response.Unauthorized(c, "invalid signature")
 	}
 
@@ -77,8 +79,10 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 	inserted, err := persistDelivery(ctx, h.Runtime, delivery, event, body)
 	if err != nil {
 		slog.Error("webhook persist failed", "err", err, "delivery", delivery)
+
 		return response.Internal(c, err)
 	}
+
 	if hadDeliveryID && !inserted {
 		// A redelivery of something we already processed (or are
 		// processing concurrently).
@@ -87,6 +91,7 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 		// "queued" would double-enqueue, and replaying "completed"
 		// would re-audit a closed job.
 		slog.Info("webhook drop: duplicate delivery", "event", event, "delivery", delivery)
+
 		return response.Success(c, fiber.Map{"status": "duplicate", "delivery": delivery})
 	}
 
@@ -99,6 +104,7 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 	}()
 	err = h.dispatch(c, event, body, delivery)
 	handled = err == nil && c.Response().StatusCode() < fiber.StatusInternalServerError
+
 	return err
 }
 
@@ -110,6 +116,7 @@ func (h *Handler) dispatch(c *fiber.Ctx, event string, body []byte, delivery str
 		return h.handleWorkflowJob(c, body, delivery)
 	default:
 		slog.Info("webhook event ignored", "event", event, "delivery", delivery)
+
 		return response.NoContent(c)
 	}
 }
@@ -134,6 +141,7 @@ type workflowJobPayload struct {
 		Name       string   `json:"name"`
 
 		CreatedAt time.Time `json:"created_at"`
+
 		// RunnerName is the only authoritative statement of which
 		// machine ran this job. Null on the queued action, populated
 		// from in_progress onwards. See reconcileRunner.
@@ -160,6 +168,7 @@ func (h *Handler) handleWorkflowJob(c *fiber.Ctx, body []byte, delivery string) 
 	if err := json.Unmarshal(body, &p); err != nil {
 		return response.BadRequest(c, fmt.Sprintf("decode payload: %s", err))
 	}
+
 	ctx := c.UserContext()
 
 	switch p.Action {
@@ -171,6 +180,7 @@ func (h *Handler) handleWorkflowJob(c *fiber.Ctx, body []byte, delivery string) 
 		return h.markCompleted(ctx, c, &p, body)
 	default:
 		slog.Info("workflow_job action ignored", "action", p.Action, "delivery", delivery)
+
 		return response.NoContent(c)
 	}
 }
@@ -186,6 +196,7 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 	if !hasSelfHostedLabel(p.WorkflowJob.Labels) {
 		slog.Info("webhook drop: github-hosted job",
 			"repo", p.Repository.FullName, "labels", p.WorkflowJob.Labels, "delivery", delivery)
+
 		return response.Success(c, fiber.Map{"status": "ignored", "reason": "github-hosted runner"})
 	}
 
@@ -198,13 +209,17 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if proj == nil {
 		slog.Info("webhook drop: no repo binding and no org-scoped project",
 			"repo", p.Repository.FullName, "owner", p.Repository.Owner.Login, "delivery", delivery)
+
 		return response.Success(c, fiber.Map{"status": "ignored", "reason": "repo not bound and no org-scoped project for owner"})
 	}
+
 	if proj.Disabled {
 		slog.Info("webhook drop: project disabled", "project", proj.ID, "delivery", delivery)
+
 		return response.Success(c, fiber.Map{"status": "ignored", "reason": "project disabled"})
 	}
 
@@ -223,6 +238,7 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if len(pools) == 0 {
 		slog.Info("webhook drop: project has no pools",
 			"project", proj.Name, "delivery", delivery)
@@ -239,6 +255,7 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 			ClientIP:   c.IP(),
 			OccurredAt: time.Now().UTC(),
 		})
+
 		return response.Success(c, fiber.Map{"status": "ignored", "reason": "project has no pools"})
 	}
 
@@ -259,6 +276,7 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 			ClientIP:   c.IP(),
 			OccurredAt: time.Now().UTC(),
 		})
+
 		return response.Success(c, fiber.Map{"status": "ignored", "reason": "no pool matches workflow labels"})
 	}
 
@@ -272,12 +290,14 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 	} else if existing != nil {
 		slog.Info("webhook drop: job already enqueued",
 			"job_id", existing.ID, "gh_job_id", p.WorkflowJob.ID, "delivery", delivery)
+
 		return response.Success(c, fiber.Map{"status": "duplicate", "job_id": existing.ID})
 	}
 
 	if h.noLongerQueued(ctx, p) {
 		slog.Info("webhook drop: late queued event for a job that moved on",
 			"gh_job_id", p.WorkflowJob.ID, "repo", p.Repository.FullName, "delivery", delivery)
+
 		return response.Success(c, fiber.Map{"status": "ignored", "reason": "job is no longer queued"})
 	}
 
@@ -316,6 +336,7 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 	slog.Info("job enqueued",
 		"job_id", j.ID, "gh_job_id", j.GHJobID, "repo", j.RepoFullName,
 		"project", proj.Name, "scope", proj.Scope, "pool", chosen.Name)
+
 	return response.Success(c, fiber.Map{"status": "enqueued", "job_id": j.ID, "pool": chosen.Name})
 }
 
@@ -327,10 +348,12 @@ func (h *Handler) noLongerQueued(ctx context.Context, p *workflowJobPayload) boo
 	if h.GH == nil || created.IsZero() || time.Since(created) < staleQueuedAge {
 		return false
 	}
+
 	owner, name, ok := strings.Cut(p.Repository.FullName, "/")
 	if !ok {
 		return false
 	}
+
 	ctx, cancel := context.WithTimeout(ctx, staleCheckTimeout)
 	defer cancel()
 	raw, err := h.GH.WorkflowJob(ctx, p.Installation.ID, owner, name, p.WorkflowJob.ID)
@@ -338,16 +361,20 @@ func (h *Handler) noLongerQueued(ctx context.Context, p *workflowJobPayload) boo
 		if apiErr, ok := errors.AsType[*ghapp.APIError](err); ok && apiErr.StatusCode == fiber.StatusNotFound {
 			return true
 		}
+
 		slog.Warn("webhook: late queued event not verified, enqueueing anyway",
 			"gh_job_id", p.WorkflowJob.ID, "err", err)
+
 		return false
 	}
+
 	var gh struct {
 		Status string `json:"status"`
 	}
 	if err := json.Unmarshal(raw, &gh); err != nil {
 		return false
 	}
+
 	return gh.Status == "in_progress" || gh.Status == "completed"
 }
 
@@ -365,16 +392,20 @@ func (h *Handler) routeProject(ctx context.Context, p *workflowJobPayload) (*pro
 	if err != nil {
 		return nil, err
 	}
+
 	if r != nil {
 		proj, err := h.Runtime.Store.Project.Get(ctx, r.ProjectID)
 		if err != nil {
 			return nil, err
 		}
+
 		return proj, nil
 	}
+
 	if p.Repository.Owner.Login == "" {
 		return nil, nil
 	}
+
 	return h.Runtime.Store.Project.GetByOrgName(ctx, p.Repository.Owner.Login)
 }
 
@@ -416,16 +447,20 @@ func (h *Handler) reconcileRunner(ctx context.Context, j *job.Job, p *workflowJo
 			slog.Warn("webhook: job ran on a runner pacer did not spawn",
 				"job_id", j.ID, "runner", name, "gh_job_id", p.WorkflowJob.ID)
 		}
+
 		return
 	}
+
 	if instID == j.RunnerInstanceID {
 		return
 	}
 
 	if err := h.Runtime.Store.Job.BindRunnerInstance(ctx, j.ID, instID); err != nil {
 		slog.Warn("webhook: runner bind failed", "job_id", j.ID, "instance_id", instID, "err", err)
+
 		return
 	}
+
 	j.RunnerInstanceID = instID
 
 	// Only worth a line, and an audit row, when GitHub put the job
@@ -434,6 +469,7 @@ func (h *Handler) reconcileRunner(ctx context.Context, j *job.Job, p *workflowJo
 	if instID == j.InstanceID {
 		return
 	}
+
 	slog.Info("webhook: job ran on a different instance than the one spawned for it",
 		"job_id", j.ID, "spawned_for", j.InstanceID, "ran_on", instID)
 	_ = h.Runtime.Store.Audit.Put(ctx, &audit.Entry{
@@ -455,9 +491,11 @@ func (h *Handler) markRunning(ctx context.Context, c *fiber.Ctx, p *workflowJobP
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if j == nil {
 		return response.NoContent(c)
 	}
+
 	// Before the status write: this is the first moment GitHub tells
 	// us which machine took the job, and the reaper may sweep at any
 	// point after it.
@@ -469,6 +507,7 @@ func (h *Handler) markRunning(ctx context.Context, c *fiber.Ctx, p *workflowJobP
 	if err := h.Runtime.Store.Job.UpdatePayload(ctx, j.ID, raw); err != nil {
 		slog.Warn("webhook.in_progress: payload refresh failed", "job_id", j.ID, "err", err)
 	}
+
 	// Only pre-run states may transition to running. GitHub does not
 	// guarantee webhook ordering and retries can delay in_progress by
 	// minutes. A late one arriving after failed/cancelled/reaped must
@@ -478,8 +517,10 @@ func (h *Handler) markRunning(ctx context.Context, c *fiber.Ctx, p *workflowJobP
 		if errors.Is(err, jobstore.ErrStatusConflict) {
 			return response.NoContent(c)
 		}
+
 		return response.Internal(c, err)
 	}
+
 	return response.NoContent(c)
 }
 
@@ -488,9 +529,11 @@ func (h *Handler) markCompleted(ctx context.Context, c *fiber.Ctx, p *workflowJo
 	if err != nil {
 		return response.Internal(c, err)
 	}
+
 	if j == nil {
 		return response.NoContent(c)
 	}
+
 	// A job short enough to finish between sweeps may have no
 	// in_progress delivery on record yet, so bind here too before the
 	// cost rollup reads instance_id.
@@ -502,6 +545,7 @@ func (h *Handler) markCompleted(ctx context.Context, c *fiber.Ctx, p *workflowJo
 	if err := h.Runtime.Store.Job.UpdatePayload(ctx, j.ID, raw); err != nil {
 		slog.Warn("webhook.completed: payload refresh failed", "job_id", j.ID, "err", err)
 	}
+
 	now := time.Now().UTC()
 	if markErr := h.Runtime.Store.Job.MarkConcluded(ctx, j.ID, p.WorkflowJob.Conclusion, now); markErr != nil {
 		// A redelivery after the reaper or orchestrator finalized the
@@ -509,8 +553,10 @@ func (h *Handler) markCompleted(ctx context.Context, c *fiber.Ctx, p *workflowJo
 		if errors.Is(markErr, jobstore.ErrStatusConflict) {
 			return response.NoContent(c)
 		}
+
 		return response.Internal(c, markErr)
 	}
+
 	_ = h.Runtime.Store.Audit.Put(ctx, &audit.Entry{
 		ID:         uuid.New().String(),
 		Action:     audit.ActionJobCompleted,
@@ -521,6 +567,7 @@ func (h *Handler) markCompleted(ctx context.Context, c *fiber.Ctx, p *workflowJo
 		}),
 		OccurredAt: now,
 	})
+
 	return response.NoContent(c)
 }
 
@@ -539,12 +586,15 @@ func verifySignature(secret string, body []byte, sigHeader string) bool {
 	if len(sigHeader) <= len(prefix) || sigHeader[:len(prefix)] != prefix {
 		return false
 	}
+
 	want, err := hex.DecodeString(sigHeader[len(prefix):])
 	if err != nil {
 		return false
 	}
+
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
+
 	return hmac.Equal(mac.Sum(nil), want)
 }
 
@@ -568,9 +618,11 @@ func persistDelivery(ctx context.Context, rt *env.Runtime, deliveryID, event str
 	if err != nil {
 		return false, err
 	}
+
 	n, err := res.RowsAffected()
 	if err != nil {
 		return false, err
 	}
+
 	return n == 1, nil
 }

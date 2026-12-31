@@ -23,9 +23,11 @@ func TestMintVerifyRoundTrip(t *testing.T) {
 	if tok == "" || hash == "" {
 		t.Fatalf("Mint returned empty: tok=%q hash=%q", tok, hash)
 	}
+
 	if Hash(tok) != hash {
 		t.Fatalf("Hash(token) != hash returned by Mint")
 	}
+
 	if strings.Count(tok, ".") != 2 {
 		t.Fatalf("token format wrong (want 2 dots): %q", tok)
 	}
@@ -34,6 +36,7 @@ func TestMintVerifyRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatalf("Verify failed on freshly minted token")
 	}
+
 	if jobID != "job-123" {
 		t.Fatalf("jobID = %q, want job-123", jobID)
 	}
@@ -87,10 +90,12 @@ func TestHash_DeterministicAndDistinct(t *testing.T) {
 	tok1, _ := Mint("job-1", testKey, time.Hour)
 	tok2, _ := Mint("job-2", testKey, time.Hour)
 
-	if Hash(tok1) != Hash(tok1) {
+	first, again := Hash(tok1), Hash(tok1)
+	if first != again {
 		t.Fatalf("Hash should be deterministic")
 	}
-	if Hash(tok1) == Hash(tok2) {
+
+	if first == Hash(tok2) {
 		t.Fatalf("different tokens must hash differently")
 	}
 }
@@ -98,5 +103,6 @@ func TestHash_DeterministicAndDistinct(t *testing.T) {
 func signPayload(payload string, key []byte) string {
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(payload))
+
 	return hex.EncodeToString(mac.Sum(nil))
 }

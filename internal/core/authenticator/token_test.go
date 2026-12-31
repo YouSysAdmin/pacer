@@ -19,10 +19,12 @@ func TestToken_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	c, err := ParseToken(secret, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if c.UserID != "u1" || c.Email != "a@example.com" || time.Until(c.Expiry) < 50*time.Minute {
 		t.Fatalf("claims %+v", c)
 	}
@@ -34,12 +36,14 @@ func forge(t *testing.T, method jwt.SigningMethod, key string, claims jwt.MapCla
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return s
 }
 
 func TestToken_Rejections(t *testing.T) {
 	base := func() jwt.MapClaims {
 		now := time.Now()
+
 		return jwt.MapClaims{"user_id": "u1", "email": "a@x", "iss": jwtIssuer, "aud": jwtAudience,
 			"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix()}
 	}
@@ -69,9 +73,11 @@ func TestToken_Rejections(t *testing.T) {
 			t.Errorf("%s: expected rejection", name)
 		}
 	}
+
 	if _, err := ParseToken("", good); err == nil {
 		t.Error("empty secret must be rejected")
 	}
+
 	if _, err := CreateToken("", "u", "e", time.Hour); err == nil {
 		t.Error("CreateToken with empty secret must fail")
 	}

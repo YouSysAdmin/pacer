@@ -98,7 +98,7 @@ describe('call() 401 handling', () => {
     expect(fakeLocation().href).toBe('/login?next=' + encodeURIComponent('/pools?status=running'))
   })
 
-  it('401 on /api/auth/* does NOT redirect; throws envelope', async () => {
+  it('401 on /api/auth/* does NOT redirect, throws envelope', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(401, { error: 'bad password' }))
     const before = fakeLocation().href
     await expect(auth.login('a@b', 'x')).rejects.toThrow('bad password')

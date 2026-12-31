@@ -41,13 +41,17 @@ func (s *Store) Get(ctx context.Context, key string) (*settingsmodel.Setting, er
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
+
 		return nil, err
 	}
+
 	t, err := parseTimestamp(updated)
 	if err != nil {
 		return nil, fmt.Errorf("parse updated_at %q: %w", updated, err)
 	}
+
 	out.UpdatedAt = t
+
 	return &out, nil
 }
 
@@ -69,6 +73,7 @@ func parseTimestamp(s string) (time.Time, error) {
 			return t, nil
 		}
 	}
+
 	return time.Time{}, fmt.Errorf("unrecognized timestamp format")
 }
 
@@ -90,5 +95,6 @@ func (s *Store) Put(ctx context.Context, key, value string) error {
             value      = excluded.value,
             updated_at = excluded.updated_at
     `, key, value, now)
+
 	return err
 }

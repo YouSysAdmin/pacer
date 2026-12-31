@@ -49,6 +49,7 @@ func newHarness(t *testing.T) *harness {
 	app.Post("/api/projects/:project_id/pools", h.Create)
 	app.Put("/api/pools/:id", h.Update)
 	app.Delete("/api/pools/:id", h.Delete)
+
 	return &harness{app: app, db: db, rt: rt}
 }
 
@@ -60,12 +61,14 @@ func (h *harness) do(t *testing.T, method, path string, body any) *http.Response
 			t.Fatalf("encode body: %v", err)
 		}
 	}
+
 	req := httptest.NewRequest(method, path, &buf)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := h.app.Test(req, -1)
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
+
 	return resp
 }
 
@@ -109,15 +112,18 @@ func TestPool_Delete_BlockedByQueuedJobs(t *testing.T) {
 	if resp.StatusCode != 409 {
 		t.Fatalf("status: want 409, got %d", resp.StatusCode)
 	}
+
 	got, err := store.Get(t.Context(), "po-1")
 	if err != nil || got == nil {
 		t.Fatalf("pool must survive: %v (pool=%v)", err, got)
 	}
+
 	var poolID string
 	if err := db.QueryRowContext(t.Context(),
 		`SELECT pool_id FROM jobs WHERE id = ?`, "job-q").Scan(&poolID); err != nil {
 		t.Fatalf("read job: %v", err)
 	}
+
 	if poolID != "po-1" {
 		t.Fatalf("queued job lost its pool binding: %q", poolID)
 	}
@@ -158,6 +164,7 @@ func TestPool_Delete_AllowedWithOnlyTerminalJobs(t *testing.T) {
 	if resp.StatusCode != 204 {
 		t.Fatalf("status: want 204, got %d", resp.StatusCode)
 	}
+
 	got, _ := store.Get(t.Context(), "po-1")
 	if got != nil {
 		t.Fatal("pool should be deleted")
@@ -174,6 +181,7 @@ func TestPool_CreateDefault_FlipsSiblingDefault(t *testing.T) {
 	if resp := h.do(t, "POST", "/api/projects/p-1/pools", poolInput("first", true)); resp.StatusCode != 201 {
 		t.Fatalf("create first: want 201, got %d", resp.StatusCode)
 	}
+
 	if resp := h.do(t, "POST", "/api/projects/p-1/pools", poolInput("second", true)); resp.StatusCode != 201 {
 		t.Fatalf("create second: want 201, got %d", resp.StatusCode)
 	}
@@ -183,9 +191,11 @@ func TestPool_CreateDefault_FlipsSiblingDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListByProject: %v", err)
 	}
+
 	if len(pools) != 2 {
 		t.Fatalf("want 2 pools, got %d", len(pools))
 	}
+
 	var defaults int
 	for _, p := range pools {
 		if p.IsDefault {
@@ -195,6 +205,7 @@ func TestPool_CreateDefault_FlipsSiblingDefault(t *testing.T) {
 			}
 		}
 	}
+
 	if defaults != 1 {
 		t.Fatalf("want exactly 1 default pool, got %d", defaults)
 	}
@@ -206,10 +217,12 @@ func TestPool_Create_DuplicateNameIs409(t *testing.T) {
 	if resp := h.do(t, "POST", "/api/projects/p-dup/pools", poolInput("ci", true)); resp.StatusCode != 201 {
 		t.Fatalf("first create: %d", resp.StatusCode)
 	}
+
 	resp := h.do(t, "POST", "/api/projects/p-dup/pools", poolInput("ci", false))
 	if resp.StatusCode != 409 {
 		t.Fatalf("duplicate create: want 409, got %d", resp.StatusCode)
 	}
+
 	pools, _ := h.rt.Store.Pool.ListByProject(t.Context(), "p-dup")
 	if len(pools) != 1 {
 		t.Fatalf("want 1 pool, got %d", len(pools))
@@ -228,10 +241,12 @@ func TestPool_Update_RenameOntoSiblingIs409(t *testing.T) {
 			bID = p.ID
 		}
 	}
+
 	resp := h.do(t, "PUT", "/api/pools/"+bID, poolInput("a", false))
 	if resp.StatusCode != 409 {
 		t.Fatalf("rename onto sibling: want 409, got %d", resp.StatusCode)
 	}
+
 	// Renaming to itself is fine.
 	if resp := h.do(t, "PUT", "/api/pools/"+bID, poolInput("b", false)); resp.StatusCode != 200 {
 		t.Fatalf("self rename: want 200, got %d", resp.StatusCode)
@@ -244,6 +259,7 @@ func TestPool_HasDuplicateName_ComparesSanitizedLabels(t *testing.T) {
 	if resp := h.do(t, "POST", "/api/projects/p-san/pools", poolInput("ci-build", true)); resp.StatusCode != 201 {
 		t.Fatalf("first create: %d", resp.StatusCode)
 	}
+
 	handler := &Handler{Runtime: h.rt}
 	// The strict validator rejects non-canonical names at the API
 	// edge, so exercise the helper directly for the defensive path.
@@ -251,6 +267,7 @@ func TestPool_HasDuplicateName_ComparesSanitizedLabels(t *testing.T) {
 	if err != nil || !dup {
 		t.Fatalf("want duplicate by sanitized label, got dup=%v err=%v", dup, err)
 	}
+
 	dup, err = handler.hasDuplicateName(t.Context(), &poolmodel.Pool{ID: "new", ProjectID: "p-san", Name: "ci-test"})
 	if err != nil || dup {
 		t.Fatalf("distinct name flagged: dup=%v err=%v", dup, err)
@@ -266,6 +283,7 @@ func TestPool_SpotFallback(t *testing.T) {
 		if err != nil || len(ps) != 1 {
 			t.Fatalf("pools: %v %v", ps, err)
 		}
+
 		return ps[0]
 	}
 	in := poolInput("large", true)
@@ -273,18 +291,22 @@ func TestPool_SpotFallback(t *testing.T) {
 	if resp := h.do(t, "POST", "/api/projects/p-1/pools", in); resp.StatusCode != 201 {
 		t.Fatalf("create: %d", resp.StatusCode)
 	}
+
 	if get().SpotFallback {
 		t.Fatal("must be off unless asked for")
 	}
+
 	for _, tc := range []struct{ spot, want bool }{{true, true}, {false, false}} {
 		in["spot"], in["spot_fallback"] = tc.spot, true
 		if resp := h.do(t, "PUT", "/api/pools/"+get().ID, in); resp.StatusCode != 200 {
 			t.Fatalf("update: %d", resp.StatusCode)
 		}
+
 		if got := get().SpotFallback; got != tc.want {
 			t.Fatalf("spot=%v: stored fallback %v", tc.spot, got)
 		}
 	}
+
 	in["spot_fallback"] = "yes"
 	if resp := h.do(t, "PUT", "/api/pools/"+get().ID, in); resp.StatusCode != 400 {
 		t.Fatalf("bad type: want 400, got %d", resp.StatusCode)
