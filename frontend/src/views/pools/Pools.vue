@@ -13,6 +13,7 @@ import { useNotificationStore } from '@/stores/notification'
 import { useScopeStore } from '@/stores/scope'
 import { useConfirm } from '@/composables/useConfirm'
 import { emptyForm, formFrom, runsOnFor, type Pool, type PoolForm } from './poolForm'
+import ActionMenu from '@/components/ActionMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -215,22 +216,42 @@ onMounted(() => {
             </td>
             <td>
               <div class="table-actions">
-                <button
-                  class="btn btn-secondary btn-sm"
-                  title="Copy runs-on labels for a workflow YAML"
-                  @click="copyRunsOn(p)"
-                >
-                  runs-on
-                </button>
-                <button
-                  class="btn btn-secondary btn-sm"
-                  title="Open the new-pool form pre-filled from this pool"
-                  @click="startCopy(p)"
-                >
-                  Copy
-                </button>
-                <button class="btn btn-secondary btn-sm" @click="startEdit(p)">Edit</button>
-                <button class="btn btn-danger btn-sm" @click="remove(p)">Delete</button>
+                <ActionMenu>
+                  <button
+                    type="button"
+                    class="action-menu-item"
+                    role="menuitem"
+                    @click="startEdit(p)"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="action-menu-item"
+                    role="menuitem"
+                    title="Open the new-pool form pre-filled from this pool"
+                    @click="startCopy(p)"
+                  >
+                    Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    class="action-menu-item"
+                    role="menuitem"
+                    title="Copy runs-on labels for a workflow YAML"
+                    @click="copyRunsOn(p)"
+                  >
+                    Copy runs-on labels
+                  </button>
+                  <button
+                    type="button"
+                    class="action-menu-item action-menu-item-danger"
+                    role="menuitem"
+                    @click="remove(p)"
+                  >
+                    Delete
+                  </button>
+                </ActionMenu>
               </div>
             </td>
           </tr>

@@ -11,6 +11,7 @@ import { useNotificationStore } from '@/stores/notification'
 import { useConfirm } from '@/composables/useConfirm'
 import { useFieldErrors } from '@/composables/fieldErrors'
 import { isReservedTagKey, noSlashOrSpace } from '@/lib/validators'
+import ActionMenu from '@/components/ActionMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -293,8 +294,24 @@ onMounted(refresh)
             </td>
             <td>
               <div class="table-actions">
-                <button class="btn btn-secondary btn-sm" @click="startEdit(p)">Edit</button>
-                <button class="btn btn-danger btn-sm" @click="remove(p)">Delete</button>
+                <ActionMenu>
+                  <button
+                    type="button"
+                    class="action-menu-item"
+                    role="menuitem"
+                    @click="startEdit(p)"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="action-menu-item action-menu-item-danger"
+                    role="menuitem"
+                    @click="remove(p)"
+                  >
+                    Delete
+                  </button>
+                </ActionMenu>
               </div>
             </td>
           </tr>

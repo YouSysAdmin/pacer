@@ -12,6 +12,7 @@ import { useScopeStore } from '@/stores/scope'
 import { useConfirm } from '@/composables/useConfirm'
 import { useFieldErrors } from '@/composables/fieldErrors'
 import { isRepoFullName, isReservedTagKey } from '@/lib/validators'
+import ActionMenu from '@/components/ActionMenu.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import LoadingBlock from '@/components/LoadingBlock.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -280,8 +281,24 @@ onMounted(refresh)
             </td>
             <td>
               <div class="table-actions">
-                <button class="btn btn-secondary btn-sm" @click="startEdit(r)">Edit</button>
-                <button class="btn btn-danger btn-sm" @click="unbind(r)">Unbind</button>
+                <ActionMenu>
+                  <button
+                    type="button"
+                    class="action-menu-item"
+                    role="menuitem"
+                    @click="startEdit(r)"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    class="action-menu-item action-menu-item-danger"
+                    role="menuitem"
+                    @click="unbind(r)"
+                  >
+                    Unbind
+                  </button>
+                </ActionMenu>
               </div>
             </td>
           </tr>

@@ -1756,7 +1756,7 @@ input[type='checkbox']:checked::before {
   background: var(--bg-tertiary);
 }
 .action-menu-item-danger {
-  color: var(--danger-600);
+  color: var(--danger-fg);
 }
 
 /* A row whose whole area opens what it names. It carries the pointer

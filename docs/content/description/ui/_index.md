@@ -109,7 +109,7 @@ The bind modal is intentionally minimal — pick the project, paste the GitHub `
 
 ![Pools](screenshots/11-pools.png)
 
-The EC2 launch-template shape. Each row is one materialised launch template: AMI, instance type list, per-pool concurrency cap, the LT ID + version Pacer assigned, and per-row buttons for **runs-on** (preview the runner labels GitHub workflows must use to land on this pool), **copy** (clone into a new pool), **edit**, and **delete**. The **default** badge marks the pool that catches workflows that don't specify a pool by name.
+The EC2 launch-template shape. Each row is one materialised launch template: AMI, instance type list, per-pool concurrency cap, the LT ID + version Pacer assigned, and an **Actions** menu per row: **Edit**, **Duplicate** (clone into a new pool), **Copy runs-on labels** (the runner labels GitHub workflows must use to land on this pool), and **Delete**. The **default** badge marks the pool that catches workflows that don't specify a pool by name.
 
 ![Pool editor](screenshots/12-pool-modal.png)
 
