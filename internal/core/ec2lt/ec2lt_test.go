@@ -5,6 +5,7 @@
 package ec2lt
 
 import (
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"strings"
 	"testing"
 
@@ -117,4 +118,23 @@ func TestMergeTags(t *testing.T) {
 			t.Fatalf("pool map mutated: %v", pool)
 		}
 	})
+}
+
+func TestBuildLTData_Market(t *testing.T) {
+	for _, tc := range []struct {
+		spot, fallback, inLT bool
+	}{
+		{true, false, true},
+		{true, true, false},
+		{false, false, false},
+	} {
+		data, err := buildLTData(&pool.Pool{Spot: tc.spot, SpotFallback: tc.fallback},
+			&ec2types.Image{}, "demo", nil, "https://pacer.example", "2.319.1", "tok")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := data.InstanceMarketOptions != nil; got != tc.inLT {
+			t.Errorf("spot=%v fallback=%v: market in LT = %v", tc.spot, tc.fallback, got)
+		}
+	}
 }

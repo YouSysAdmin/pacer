@@ -40,6 +40,7 @@ function samplePool(): Pool {
     max_runtime_minutes: 90,
     max_concurrent_runners: 8,
     spot: true,
+    spot_fallback: true,
     spawn_method: 'fleet',
     allocation_strategy: 'capacity',
     extra_labels: ['gpu', 'arm64'],
@@ -76,6 +77,15 @@ describe('buildBody', () => {
     f.spawn_method = 'run_instances'
     f.allocation_strategy = 'priority'
     expect(buildBody(f).allocation_strategy).toBe('cost')
+  })
+
+  it('sends the on-demand fallback only for spot pools', () => {
+    const f = validForm()
+    expect(buildBody(f).spot_fallback).toBe(false)
+    f.spot_fallback = true
+    expect(buildBody(f).spot_fallback).toBe(true)
+    f.spot = false
+    expect(buildBody(f).spot_fallback).toBe(false)
   })
 
   it('keeps the picked strategy for fleet', () => {

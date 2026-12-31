@@ -97,6 +97,7 @@ type pool struct {
 	MaxRuntimeMinutes    int               `json:"max_runtime_minutes"    validate:"min=0"`
 	MaxConcurrentRunners int               `json:"max_concurrent_runners" validate:"min=0"`
 	Spot                 bool              `json:"spot,omitempty"`
+	SpotFallback         bool              `json:"spot_fallback,omitempty"`
 	SpawnMethod          string            `json:"spawn_method,omitempty"     validate:"oneof=fleet run_instances"                                    normalize:"normalize"`
 	AllocationStrategy   string            `json:"allocation_strategy,omitempty" validate:"oneof=cost lowest_price capacity priority"                    normalize:"normalize"`
 	ExtraLabels          []string          `json:"extra_labels,omitempty"         validate:"omitempty,max=32,dive,min=1,max=64,gha_safe,runner_label,not_self_hosted"`
@@ -465,6 +466,7 @@ func poolFromModel(p *poolmodel.Pool) pool {
 		MaxRuntimeMinutes:    p.MaxRuntimeMinutes,
 		MaxConcurrentRunners: p.MaxConcurrentRunners,
 		Spot:                 p.Spot,
+		SpotFallback:         p.SpotFallback,
 		SpawnMethod:          p.SpawnMethod,
 		AllocationStrategy:   p.AllocationStrategy,
 		ExtraLabels:          p.ExtraLabels,
@@ -535,6 +537,7 @@ func poolModelFor(existing *poolmodel.Pool, projectID string, ip *pool) *poolmod
 		existing.MaxRuntimeMinutes = ip.MaxRuntimeMinutes
 		existing.MaxConcurrentRunners = ip.MaxConcurrentRunners
 		existing.Spot = ip.Spot
+		existing.SpotFallback = ip.Spot && ip.SpotFallback
 		existing.SpawnMethod = ip.SpawnMethod
 		existing.AllocationStrategy = ip.AllocationStrategy
 		existing.ExtraLabels = ip.ExtraLabels
@@ -560,6 +563,7 @@ func poolModelFor(existing *poolmodel.Pool, projectID string, ip *pool) *poolmod
 		MaxRuntimeMinutes:    ip.MaxRuntimeMinutes,
 		MaxConcurrentRunners: ip.MaxConcurrentRunners,
 		Spot:                 ip.Spot,
+		SpotFallback:         ip.Spot && ip.SpotFallback,
 		SpawnMethod:          ip.SpawnMethod,
 		AllocationStrategy:   ip.AllocationStrategy,
 		ExtraLabels:          ip.ExtraLabels,

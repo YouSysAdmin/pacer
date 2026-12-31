@@ -220,6 +220,17 @@ function pickMarket(spot: boolean) {
     </div>
   </FormField>
 
+  <FormField
+    v-if="form.spot"
+    hint="After 2 failed spot attempts (about 90 s) each retry tries spot first, then on-demand at full price."
+    :native="false"
+  >
+    <label class="checkbox-label">
+      <input v-model="form.spot_fallback" type="checkbox" />
+      Use on-demand when there is no spot capacity
+    </label>
+  </FormField>
+
   <FormField v-if="form.spawn_method === 'fleet'" label="Allocation strategy" :native="false">
     <select v-model="form.allocation_strategy" class="form-select">
       <option v-for="s in ALLOC_STRATEGIES" :key="s.value" :value="s.value">{{ s.label }}</option>

@@ -282,7 +282,9 @@ func buildLTData(p *pool.Pool, ami *ec2types.Image, projectName string, projectT
 		}
 	}
 
-	if p.Spot {
+	// A pool with a fallback picks the market per launch, and a market
+	// named here would get in the way of the on-demand one.
+	if p.Spot && !p.SpotFallback {
 		data.InstanceMarketOptions = &ec2types.LaunchTemplateInstanceMarketOptionsRequest{
 			MarketType: ec2types.MarketTypeSpot,
 			SpotOptions: &ec2types.LaunchTemplateSpotMarketOptionsRequest{

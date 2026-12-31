@@ -21,7 +21,7 @@ import (
 )
 
 func TestIsCapacityErrorCode_ExactMatch(t *testing.T) {
-	for _, code := range []string{"InsufficientInstanceCapacity", "Unsupported", "SpotMaxPriceTooLow", "InstanceLimitExceeded", "UnfulfillableCapacity"} {
+	for _, code := range []string{"InsufficientInstanceCapacity", "Unsupported", "SpotMaxPriceTooLow", "InstanceLimitExceeded", "UnfulfillableCapacity", "MaxSpotInstanceCountExceeded"} {
 		if !isCapacityErrorCode(code) {
 			t.Errorf("%s should be capacity", code)
 		}

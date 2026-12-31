@@ -85,6 +85,7 @@ export interface Pool {
   max_runtime_minutes: number
   max_concurrent_runners: number
   spot: boolean
+  spot_fallback: boolean
   spawn_method?: string
   allocation_strategy?: string
   extra_labels?: string[]
@@ -113,6 +114,7 @@ export interface PoolForm {
   max_runtime_minutes: number
   max_concurrent_runners: number
   spot: boolean
+  spot_fallback: boolean
   spawn_method: string
   allocation_strategy: string
   extra_labels: string
@@ -138,6 +140,7 @@ export function emptyForm(): PoolForm {
     max_runtime_minutes: 60,
     max_concurrent_runners: 5,
     spot: true,
+    spot_fallback: false,
     spawn_method: 'fleet',
     allocation_strategy: 'cost',
     extra_labels: '',
@@ -168,6 +171,7 @@ export function formFrom(p: Pool, mode: 'edit' | 'copy'): PoolForm {
     max_runtime_minutes: p.max_runtime_minutes,
     max_concurrent_runners: p.max_concurrent_runners,
     spot: p.spot,
+    spot_fallback: !!p.spot_fallback,
     spawn_method: p.spawn_method || 'fleet',
     allocation_strategy: p.allocation_strategy || 'cost',
     extra_labels: (p.extra_labels || []).join(','),
@@ -304,6 +308,7 @@ export interface PoolBody {
   max_runtime_minutes: number
   max_concurrent_runners: number
   spot: boolean
+  spot_fallback: boolean
   spawn_method: string
   allocation_strategy: string
   extra_labels: string[]
@@ -328,6 +333,7 @@ export function buildBody(form: PoolForm): PoolBody {
     max_runtime_minutes: Number(form.max_runtime_minutes) || 60,
     max_concurrent_runners: Number(form.max_concurrent_runners) || 5,
     spot: !!form.spot,
+    spot_fallback: !!form.spot && !!form.spot_fallback,
     spawn_method: form.spawn_method || 'fleet',
     // allocation_strategy is Fleet-only. Force 'cost' on
     // run_instances so a stale value (left over from toggling away

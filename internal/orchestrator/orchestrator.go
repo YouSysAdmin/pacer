@@ -65,6 +65,10 @@ const (
 	// a single job for capacity-class failures before giving up.
 	MaxSpawnAttempts = 12
 
+	// spotFallbackAfter is how many failed attempts a job needs before a
+	// pool with SpotFallback also tries on-demand, about 90s of waiting.
+	spotFallbackAfter = 2
+
 	// staleClaimAge is how long a job may sit in claimed with no
 	// instance before reclaimStale requeues it. Matches the bootstrap
 	// window so a slow but live spawn is never yanked back.
@@ -278,12 +282,18 @@ type spawnContext struct {
 	repoTags      map[string]string
 	callbackToken string
 	tokenHash     string
+	// spot is the market of the current launch. It differs from
+	// pool.Spot only while falling back to on-demand.
+	spot bool
 }
 
 type projectInfo struct {
 	Name string
 	Tags map[string]string
 }
+
+// isFallback reports whether a spot pool is launching on-demand.
+func (sc *spawnContext) isFallback() bool { return sc.pool.Spot && !sc.spot }
 
 // spawnResult is the per-method success payload.
 type spawnResult struct {
@@ -341,6 +351,7 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 		repoTags:      repoTags,
 		callbackToken: token,
 		tokenHash:     hash,
+		spot:          pl.Spot,
 	}
 
 	method := pl.SpawnMethod
@@ -348,19 +359,28 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 		method = SpawnMethodFleet
 	}
 
-	var (
-		result  *spawnResult
-		callErr error
-		exhaust bool
-	)
+	var launch func(context.Context, *spawnContext) (*spawnResult, bool, error)
 	switch method {
 	case SpawnMethodFleet:
-		result, exhaust, callErr = o.spawnFleet(ctx, sc)
+		launch = o.spawnFleet
 	case SpawnMethodRunInstances:
-		result, exhaust, callErr = o.spawnRunInstances(ctx, sc)
+		launch = o.spawnRunInstances
 	default:
 		return fmt.Errorf("invalid pool spawn_method %q (want %q or %q)",
 			method, SpawnMethodFleet, SpawnMethodRunInstances), false
+	}
+	result, exhaust, callErr := launch(ctx, sc)
+	if exhaust && pl.Spot && pl.SpotFallback && j.Attempts >= spotFallbackAfter {
+		slog.Warn("orchestrator: no spot capacity, trying on-demand",
+			"job_id", j.ID, "pool", pl.Name, "attempts", j.Attempts, "err", callErr)
+		sc.spot = false
+		odResult, _, odErr := launch(ctx, sc)
+		if odErr != nil {
+			// Any on-demand failure leaves the job retrying spot, as it
+			// would without the fallback.
+			return fmt.Errorf("spot: %w, on-demand: %w", callErr, odErr), true
+		}
+		result, exhaust, callErr = odResult, false, nil
 	}
 	if exhaust {
 		return callErr, true
@@ -386,7 +406,7 @@ func (o *Orchestrator) recordSpawn(ctx context.Context, sc *spawnContext, r *spa
 	// Best-effort pricing snapshot: stamp the launch-time USD/hour
 	// so cost rollups can multiply by elapsed time at completion.
 	// Failures here just leave the price NULL - never abort spawn.
-	pricePerHour, priceModel := o.snapshotPrice(ctx, r.InstanceType, r.AZ, sc.pool.Spot)
+	pricePerHour, priceModel := o.snapshotPrice(ctx, r.InstanceType, r.AZ, sc.spot)
 
 	if err := o.Runtime.Store.Instance.Put(ctx, &instance.Instance{
 		ID:           r.InstanceID,
@@ -396,7 +416,7 @@ func (o *Orchestrator) recordSpawn(ctx context.Context, sc *spawnContext, r *spa
 		InstanceType: r.InstanceType,
 		AZ:           r.AZ,
 		State:        instance.StateStarting,
-		Spot:         sc.pool.Spot,
+		Spot:         sc.spot,
 		PricePerHour: pricePerHour,
 		PriceModel:   priceModel,
 		LaunchedAt:   now,
@@ -427,7 +447,9 @@ func (o *Orchestrator) recordSpawn(ctx context.Context, sc *spawnContext, r *spa
 		"project": sc.project.Name,
 		"pool":    sc.pool.Name,
 		"type":    r.InstanceType,
-		"spot":    sc.pool.Spot,
+		"spot":    sc.spot,
+
+		"spot_fallback": sc.isFallback(),
 	})
 	slog.Info("orchestrator: spawned",
 		"job_id", sc.job.ID, "instance_id", r.InstanceID, "type", r.InstanceType,
@@ -608,6 +630,7 @@ var capacityErrorCodes = map[string]bool{
 	"SpotMaxPriceTooLow":           true,
 	"InstanceLimitExceeded":        true,
 	"UnfulfillableCapacity":        true,
+	"MaxSpotInstanceCountExceeded": true,
 }
 
 // isCapacityErrorCode is the exact-match check for bare EC2 error codes.

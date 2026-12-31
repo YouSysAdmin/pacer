@@ -7,8 +7,10 @@ package backup_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -33,6 +35,7 @@ func newApp(t *testing.T) (*fiber.App, *env.Runtime) {
 	h := &backup.Handler{Runtime: rt}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Post("/api/backup/import", h.Import)
+	app.Get("/api/backup/export", h.Export)
 	return app, rt
 }
 
@@ -382,5 +385,26 @@ func TestImport_OrgScopedProjectRejectsRepos(t *testing.T) {
 	}
 	if got, _ := rt.Store.Repo.Get(t.Context(), "octocat/hello"); got != nil {
 		t.Fatal("repo must not be bound to an org-scoped project")
+	}
+}
+
+func TestBackup_CarriesSpotFallback(t *testing.T) {
+	app, _ := newApp(t)
+	p := validPool()
+	p["spot"], p["spot_fallback"] = true, true
+	body := validBackup(map[string]any{"name": "demo", "pools": []map[string]any{p}})
+	// Twice, to cover both the create and the update path.
+	for range 2 {
+		if r := decodeImport(t, postJSON(t, app, "/api/backup/import", body)); len(r.Errors) != 0 {
+			t.Fatalf("import: %v", r.Errors)
+		}
+		resp, err := app.Test(httptest.NewRequest("GET", "/api/backup/export", nil), -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := io.ReadAll(resp.Body)
+		if !regexp.MustCompile(`"spot_fallback":\s*true`).Match(out) {
+			t.Fatalf("export lost spot_fallback: %s", out)
+		}
 	}
 }

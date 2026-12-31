@@ -30,6 +30,9 @@ type Pool struct {
 	MaxRuntimeMinutes    int      `json:"max_runtime_minutes"`
 	MaxConcurrentRunners int      `json:"max_concurrent_runners"`
 	Spot                 bool     `json:"spot"`
+	// SpotFallback allows on-demand launches while spot capacity is
+	// unavailable. Only meaningful when Spot is set.
+	SpotFallback bool `json:"spot_fallback"`
 	// SpawnMethod selects how the orchestrator launches instances:
 	//   "fleet"          - CreateFleet(Type=instant). LT carries the
 	//                      static shape, Overrides pass every
@@ -40,7 +43,8 @@ type Pool struct {
 	//
 	// Market (spot vs on-demand) is governed by Spot, NOT SpawnMethod -
 	// both methods inherit MarketType from the LT (which is set from
-	// Spot at materialize time). The two axes are orthogonal.
+	// Spot at materialize time). With SpotFallback the LT names no
+	// market and each launch does. The two axes are orthogonal.
 	SpawnMethod string `json:"spawn_method,omitempty"`
 	// AllocationStrategy controls how Fleet picks among the (type,
 	// subnet) overrides. Only meaningful when SpawnMethod="fleet".

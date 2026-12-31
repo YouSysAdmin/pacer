@@ -28,7 +28,7 @@ const poolSelect = `
 SELECT id, project_id, name, is_default, priority,
        ami_id, instance_types, subnet_ids, security_group_ids,
        iam_instance_profile, root_volume_gb, max_runtime_minutes,
-       max_concurrent_runners, spot, spawn_method, allocation_strategy,
+       max_concurrent_runners, spot, spot_fallback, spawn_method, allocation_strategy,
        extra_labels, tags, runner_version, runner_user, user_data_extra,
        launch_template_id, launch_template_version, disabled,
        created_at, updated_at
@@ -75,11 +75,11 @@ func (s *Store) Put(ctx context.Context, p *poolmodel.Pool) error {
             id, project_id, name, is_default, priority,
             ami_id, instance_types, subnet_ids, security_group_ids,
             iam_instance_profile, root_volume_gb, max_runtime_minutes,
-            max_concurrent_runners, spot, spawn_method, allocation_strategy,
+            max_concurrent_runners, spot, spot_fallback, spawn_method, allocation_strategy,
             extra_labels, tags, runner_version, runner_user, user_data_extra,
             launch_template_id, launch_template_version, disabled,
             created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             project_id = excluded.project_id,
             name = excluded.name,
@@ -94,6 +94,7 @@ func (s *Store) Put(ctx context.Context, p *poolmodel.Pool) error {
             max_runtime_minutes = excluded.max_runtime_minutes,
             max_concurrent_runners = excluded.max_concurrent_runners,
             spot = excluded.spot,
+            spot_fallback = excluded.spot_fallback,
             spawn_method = excluded.spawn_method,
             allocation_strategy = excluded.allocation_strategy,
             extra_labels = excluded.extra_labels,
@@ -109,7 +110,7 @@ func (s *Store) Put(ctx context.Context, p *poolmodel.Pool) error {
 		p.ID, p.ProjectID, p.Name, dbutil.BoolInt(p.IsDefault), p.Priority,
 		p.AMIID, string(instTypes), string(subnets), string(sgs),
 		p.IAMInstanceProfile, p.RootVolumeGB, p.MaxRuntimeMinutes,
-		p.MaxConcurrentRunners, dbutil.BoolInt(p.Spot), spawnMethod, allocStrategy,
+		p.MaxConcurrentRunners, dbutil.BoolInt(p.Spot), dbutil.BoolInt(p.SpotFallback), spawnMethod, allocStrategy,
 		string(extraLabels), string(tags), p.RunnerVersion, p.RunnerUser, dbutil.NullStr(p.UserDataExtra),
 		dbutil.NullStr(p.LaunchTemplateID), ltVer, dbutil.BoolInt(p.Disabled),
 		p.CreatedAt, p.UpdatedAt,
@@ -209,11 +210,11 @@ func scanPool(r interface{ Scan(...any) error }) (*poolmodel.Pool, error) {
 	var instTypes, subnets, sgs, tags, spawnMethod, allocStrategy, extraLabels, runnerVersion, runnerUser string
 	var userDataExtra, ltID sql.NullString
 	var ltVer sql.NullInt64
-	var isDefault, spot, disabled int
+	var isDefault, spot, spotFallback, disabled int
 	if err := r.Scan(&p.ID, &p.ProjectID, &p.Name, &isDefault, &p.Priority,
 		&p.AMIID, &instTypes, &subnets, &sgs,
 		&p.IAMInstanceProfile, &p.RootVolumeGB, &p.MaxRuntimeMinutes,
-		&p.MaxConcurrentRunners, &spot, &spawnMethod, &allocStrategy,
+		&p.MaxConcurrentRunners, &spot, &spotFallback, &spawnMethod, &allocStrategy,
 		&extraLabels, &tags, &runnerVersion, &runnerUser, &userDataExtra,
 		&ltID, &ltVer, &disabled, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, err
@@ -232,6 +233,7 @@ func scanPool(r interface{ Scan(...any) error }) (*poolmodel.Pool, error) {
 	p.LaunchTemplateVersion = int(ltVer.Int64)
 	p.IsDefault = isDefault != 0
 	p.Spot = spot != 0
+	p.SpotFallback = spotFallback != 0
 	p.Disabled = disabled != 0
 	return &p, nil
 }

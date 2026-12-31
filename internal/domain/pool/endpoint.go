@@ -58,6 +58,7 @@ type input struct {
 	MaxRuntimeMinutes    int               `json:"max_runtime_minutes"    validate:"min=0"`
 	MaxConcurrentRunners int               `json:"max_concurrent_runners" validate:"min=0"`
 	Spot                 bool              `json:"spot"`
+	SpotFallback         bool              `json:"spot_fallback"`
 	SpawnMethod          string            `json:"spawn_method"           validate:"oneof=fleet run_instances"                                    normalize:"normalize"`
 	AllocationStrategy   string            `json:"allocation_strategy"    validate:"oneof=cost lowest_price capacity priority"                    normalize:"normalize"`
 	ExtraLabels          []string          `json:"extra_labels"           validate:"omitempty,max=32,dive,min=1,max=64,gha_safe,runner_label,not_self_hosted"`
@@ -437,6 +438,7 @@ func poolFromInput(in *input, projectID string) *poolmodel.Pool {
 		MaxRuntimeMinutes:    in.MaxRuntimeMinutes,
 		MaxConcurrentRunners: in.MaxConcurrentRunners,
 		Spot:                 in.Spot,
+		SpotFallback:         in.Spot && in.SpotFallback,
 		SpawnMethod:          in.SpawnMethod,
 		AllocationStrategy:   in.AllocationStrategy,
 		ExtraLabels:          in.ExtraLabels,
@@ -466,6 +468,7 @@ func poolDetailJSON(p *poolmodel.Pool) string {
 		Name                 string   `json:"name"`
 		AMIID                string   `json:"ami_id"`
 		Spot                 bool     `json:"spot"`
+		SpotFallback         bool     `json:"spot_fallback"`
 		SpawnMethod          string   `json:"spawn_method"`
 		AllocationStrategy   string   `json:"allocation_strategy"`
 		ExtraLabels          []string `json:"extra_labels,omitempty"`
@@ -479,6 +482,7 @@ func poolDetailJSON(p *poolmodel.Pool) string {
 		Name:                 p.Name,
 		AMIID:                p.AMIID,
 		Spot:                 p.Spot,
+		SpotFallback:         p.SpotFallback,
 		SpawnMethod:          p.SpawnMethod,
 		AllocationStrategy:   p.AllocationStrategy,
 		ExtraLabels:          p.ExtraLabels,

@@ -119,6 +119,7 @@ The pool editor is where most operator complexity lives:
 - **Instance types** — comma-separated, ordered. With **allocation strategy = priority**, this list is honoured (lowest index = highest priority). With **cost** (the default), AWS picks the cheapest match and ignores the order.
 - **Spawn method** — `fleet` uses `CreateFleet` over every (instance_type x subnet) combo (AWS picks). `run_instances` is a serial fallback that only uses the first subnet.
 - **Spot** — toggles spot pricing. Capacity-aware retry (30s/60s/120s/240s/300s) handles `InsufficientInstanceCapacity` and friends transparently.
+- **Use on-demand when there is no spot capacity** — off by default, shown for spot pools. After two failed spot attempts (about 90 s) every retry tries spot first and, if there is still none, launches on-demand at full price in the same attempt. The job detail and the cost estimate use the market that was actually launched, and the audit entry `instance.launched` carries `spot_fallback: true`.
 - **Max runtime** — instances exceeding this are terminated by the reaper (default 60 minutes). EBS volumes go with them — `InstanceInitiatedShutdownBehavior=terminate` is set on the LT.
 - **Extra runner labels** — appended to the auto-derived `[self-hosted, <project>, <pool>, <owner>-<repo>]` set. Sanitised to GitHub's character class.
 

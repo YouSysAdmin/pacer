@@ -63,7 +63,7 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 		},
 		TargetCapacitySpecification: &ec2types.TargetCapacitySpecificationRequest{
 			TotalTargetCapacity:       aws.Int32(1),
-			DefaultTargetCapacityType: defaultCapacityType(sc.pool.Spot),
+			DefaultTargetCapacityType: defaultCapacityType(sc.spot),
 		},
 		OnDemandOptions: &ec2types.OnDemandOptionsRequest{AllocationStrategy: onDemandAlloc},
 		SpotOptions:     &ec2types.SpotOptionsRequest{AllocationStrategy: spotAlloc},
@@ -87,7 +87,12 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 	// attempt returns the same instance instead of launching a second.
 	// The claim timestamp keeps a reclaimed job from replaying the
 	// token of a previous claim.
-	in.ClientToken = aws.String(fleetClientToken(sc.job))
+	token := fleetClientToken(sc.job)
+	if sc.isFallback() {
+		// A second request within the same attempt needs its own token.
+		token += "-od"
+	}
+	in.ClientToken = aws.String(token)
 
 	out, err := o.Runtime.EC2.CreateFleet(ctx, in)
 	if err != nil {
@@ -289,6 +294,17 @@ func (o *Orchestrator) spawnRunInstances(ctx context.Context, sc *spawnContext) 
 		return nil, false, fmt.Errorf("pool %s has no instance_types or subnets to launch into", sc.pool.Name)
 	}
 	tagSpec := buildTagSpecs(sc)
+	// The LT names the market unless the pool has a fallback.
+	var market *ec2types.InstanceMarketOptionsRequest
+	if sc.spot && sc.pool.SpotFallback {
+		market = &ec2types.InstanceMarketOptionsRequest{
+			MarketType: ec2types.MarketTypeSpot,
+			SpotOptions: &ec2types.SpotMarketOptions{
+				InstanceInterruptionBehavior: ec2types.InstanceInterruptionBehaviorTerminate,
+				SpotInstanceType:             ec2types.SpotInstanceTypeOneTime,
+			},
+		}
+	}
 
 	var (
 		runOut   *ec2.RunInstancesOutput
@@ -306,6 +322,8 @@ func (o *Orchestrator) spawnRunInstances(ctx context.Context, sc *spawnContext) 
 			MinCount:          aws.Int32(1),
 			MaxCount:          aws.Int32(1),
 			TagSpecifications: tagSpec,
+
+			InstanceMarketOptions: market,
 		})
 		if runErr == nil && runOut != nil && len(runOut.Instances) > 0 {
 			typeUsed = t

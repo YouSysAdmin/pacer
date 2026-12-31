@@ -256,3 +256,37 @@ func TestPool_HasDuplicateName_ComparesSanitizedLabels(t *testing.T) {
 		t.Fatalf("distinct name flagged: dup=%v err=%v", dup, err)
 	}
 }
+
+func TestPool_SpotFallback(t *testing.T) {
+	h := newHarness(t)
+	seedProject(t, h, "p-1", "demo")
+	get := func() *poolmodel.Pool {
+		t.Helper()
+		ps, err := h.rt.Store.Pool.ListByProject(t.Context(), "p-1")
+		if err != nil || len(ps) != 1 {
+			t.Fatalf("pools: %v %v", ps, err)
+		}
+		return ps[0]
+	}
+	in := poolInput("large", true)
+	in["spot"] = true
+	if resp := h.do(t, "POST", "/api/projects/p-1/pools", in); resp.StatusCode != 201 {
+		t.Fatalf("create: %d", resp.StatusCode)
+	}
+	if get().SpotFallback {
+		t.Fatal("must be off unless asked for")
+	}
+	for _, tc := range []struct{ spot, want bool }{{true, true}, {false, false}} {
+		in["spot"], in["spot_fallback"] = tc.spot, true
+		if resp := h.do(t, "PUT", "/api/pools/"+get().ID, in); resp.StatusCode != 200 {
+			t.Fatalf("update: %d", resp.StatusCode)
+		}
+		if got := get().SpotFallback; got != tc.want {
+			t.Fatalf("spot=%v: stored fallback %v", tc.spot, got)
+		}
+	}
+	in["spot_fallback"] = "yes"
+	if resp := h.do(t, "PUT", "/api/pools/"+get().ID, in); resp.StatusCode != 400 {
+		t.Fatalf("bad type: want 400, got %d", resp.StatusCode)
+	}
+}
