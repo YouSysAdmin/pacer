@@ -13,7 +13,8 @@ webhook_secret       = "<from-github-app-settings>"
 callback_hmac_secret = "<openssl rand -hex 32>"
 jwt_secret           = "<openssl rand -hex 32>"
 
-pacer_version = "v0.1.0"
+# The latest release. v0.7.1 and older lack security fixes.
+pacer_version = "vX.Y.Z"
 
 tags = {
   "managed-by"  = "terraform"

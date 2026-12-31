@@ -60,7 +60,8 @@ A host in a private subnet needs a route to Secrets Manager (NAT or a VPC
 endpoint).
 
 To rotate a secret, apply with the new value, then run
-`systemctl restart pacer` on the host.
+`systemctl restart pacer` on the host. After rotating the GitHub App key,
+also delete the old key in the App settings, otherwise it stays valid.
 
 ### Upgrading from a version that kept secrets in user-data
 
@@ -172,12 +173,14 @@ module "pacer" {
   runners = {
     "pacer-runner"     = {}
     "pacer-runner-gpu" = {
+      # Every job on the pool gets this. AWS managed policies usually
+      # cover the whole account, so use your own, limited to one bucket.
       additional_policy_arns = [
-        "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
+        "arn:aws:iam::123456789012:policy/pacer-gpu-models-read",
       ]
     }
     "pacer-runner-debug" = {
-      enable_cloudwatch_logs = true # write logs and metrics
+      enable_cloudwatch_logs = true # log groups under /pacer/runners/pacer-runner-debug/
       enable_ssm             = true # Session Manager shell
     }
   }

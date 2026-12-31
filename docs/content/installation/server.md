@@ -44,7 +44,7 @@ server:
   # TLS upstream, list its CIDRs here so X-Forwarded-For is honored
   # ONLY for requests coming through one of them. Leave empty when the
   # tool is the public endpoint - empty rejects spoofed XFF outright.
-  # trusted_proxies: [10.0.0.0/8, 127.0.0.1, ::1]
+  # trusted_proxies: [10.0.10.0/24, 127.0.0.1, ::1]
   tls:
     mode: none           # none | manual | self | acme
     # mode: manual
@@ -120,7 +120,7 @@ auth:
 |-----------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `server.addr`                           | Listen address. The HTTP server serves the API + webhook + embedded SPA from a single port.                                                                                                    |
 | `server.public_url`                     | The URL that's reachable from GitHub (webhook) and from spawned EC2 (runner callback). See AWS-side step 4.                                                                                    |
-| `server.trusted_proxies`                | List of proxy IPs / CIDRs whose `X-Forwarded-For` is honored when sourcing the client IP. Empty (default) = use the direct peer's address only - right answer when the tool is the public endpoint. Set this to your LB / reverse-proxy CIDRs (e.g. `[10.0.0.0/8]`) when something else terminates TLS upstream so the rate limiter, audit log, and access log see the real client IP. |
+| `server.trusted_proxies`                | List of proxy IPs / CIDRs whose `X-Forwarded-For` is honored when sourcing the client IP. Empty (default) = use the direct peer's address only - right answer when the tool is the public endpoint. Set this to your LB / reverse-proxy CIDRs (e.g. `[10.0.10.0/24]`) when something else terminates TLS upstream so the rate limiter, audit log, and access log see the real client IP. |
 | `server.tls.mode`                       | `none` (plain HTTP), `manual` (operator-supplied PEM), `self` (self-signed in-memory cert), `acme` (Let's Encrypt via autocert + HTTP-01).                                                     |
 | `server.tls.cert` / `.key`              | (manual mode) PEM file paths. Must be readable by the running user.                                                                                                                            |
 | `server.tls.fqdn`                       | (self mode) SubjectAltName for the in-memory cert; `localhost` is always added too.                                                                                                            |
@@ -738,7 +738,7 @@ operator looks identical to a spam from a thousand attackers.
 ```yaml
 server:
   trusted_proxies:
-    - 10.0.0.0/8
+    - 10.0.10.0/24
     - 127.0.0.1
     - ::1
 ```
@@ -763,11 +763,15 @@ sibling subdomain and also with `auth.disabled: true`. Requests without browser 
 affected. If the console itself gets this `403`, the reverse proxy rewrites the `Host` header: open the console at the
 address in `server.public_url`, or make the proxy keep `Host`.
 
-### Timeouts
+### Timeouts and connection limits
 
-Pacer drops a client that needs over 30 seconds to send a request, and closes a kept-alive connection after 2 minutes
+Pacer drops a client that needs over 30 seconds to send a request or over 60 seconds to read a response, and closes a kept-alive connection after 2 minutes
 without one. Keep the idle timeout of the proxy in front **below 120 seconds** (an ALB has 60 by default). Otherwise it
 may reuse a connection that Pacer has just closed and answer with `502`.
+
+It accepts 10,000 connections in total and 512 from one IPv4 address or IPv6 `/64`, and closes the others at once. The
+second limit does not apply to the addresses in `trusted_proxies`, so list your proxy there, and limit connections per
+client in the proxy itself.
 
 ## Auth posture
 

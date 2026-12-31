@@ -43,7 +43,7 @@ server:
   # balancer's subnets to a whole private range.
   #
   # trusted_proxies:
-  #   - 10.0.0.0/8
+  #   - 10.0.10.0/24
   #   - 127.0.0.1
   #   - ::1
 

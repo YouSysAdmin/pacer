@@ -58,9 +58,8 @@ variable "jwt_secret" {
 }
 
 variable "pacer_version" {
-  description = "Release tag; must match a tarball in the pacer GitHub releases."
+  description = "Release tag, must match a tarball in the pacer GitHub releases. Use the latest one: v0.7.1 and older lack security fixes."
   type        = string
-  default     = "v0.1.0"
 }
 
 variable "tags" {

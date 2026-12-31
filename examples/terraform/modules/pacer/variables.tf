@@ -19,7 +19,7 @@ variable "tags" {
 # ---- runner IAM ------------------------------------------------------
 
 variable "runners" {
-  description = "Runner roles to create. Map keyed by role + instance-profile name (the key is what you paste into each pool's \"IAM instance profile\" field in the Pacer UI). enable_cloudwatch_logs lets the runner write logs and metrics, enable_ssm allows a Session Manager shell on it, additional_policy_arns attaches more managed policies. Every job can use whatever its runner role allows. Pass an empty map to create none (then use additional_runner_role_arns to wire externally-declared roles)."
+  description = "Runner roles to create. Map keyed by role + instance-profile name (the key is what you paste into each pool's \"IAM instance profile\" field in the Pacer UI). enable_cloudwatch_logs lets the runner write to log groups under /pacer/runners/<key>/ and to the CWAgent metric namespace, enable_ssm allows a Session Manager shell on it, additional_policy_arns attaches more managed policies. Every job can use whatever its runner role allows. Pass an empty map to create none (then use additional_runner_role_arns to wire externally-declared roles)."
   type = map(object({
     enable_cloudwatch_logs = optional(bool, false)
     enable_ssm             = optional(bool, false)
@@ -278,9 +278,8 @@ variable "jwt_secret" {
 # ---- release ---------------------------------------------------------
 
 variable "pacer_version" {
-  description = "Release tag downloaded by user-data (e.g. \"v0.1.0\"). Must match a published release in pacer_repo."
+  description = "Release tag downloaded by user-data. Must match a published release in pacer_repo. Use the latest one: v0.7.1 and older lack security fixes and print the bootstrap password to journald."
   type        = string
-  default     = "v0.1.0"
 }
 
 variable "pacer_repo" {

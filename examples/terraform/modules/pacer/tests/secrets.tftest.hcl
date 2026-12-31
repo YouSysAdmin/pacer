@@ -15,6 +15,7 @@ variables {
   vpc_id                 = "vpc-1"
   subnet_id              = "subnet-1"
   region                 = "us-east-1"
+  pacer_version          = "v9.9.9"
   public_url             = "https://p.example.com"
   tls_mode               = "manual"
   tls_cert_pem           = "CANARY-cert"

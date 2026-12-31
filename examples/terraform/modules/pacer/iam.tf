@@ -62,20 +62,29 @@ resource "aws_iam_role_policy" "host_ssm" {
   policy = data.aws_iam_policy_document.session_manager.json
 }
 
-# Write-only. Not the AWS managed CloudWatchAgentServerPolicy, which lets
-# jobs list the tags of every EC2 resource in the account.
+# Write-only, and only to the runner's own log groups and the default
+# namespace of the CloudWatch agent. The AWS managed
+# CloudWatchAgentServerPolicy also lets jobs list the tags of every EC2
+# resource in the account.
 data "aws_iam_policy_document" "runner_cloudwatch" {
+  for_each = { for k, v in var.runners : k => v if v.enable_cloudwatch_logs }
+
   statement {
     actions = [
       "logs:CreateLogGroup",
       "logs:CreateLogStream",
       "logs:PutLogEvents",
     ]
-    resources = ["arn:aws:logs:${var.region}:${local.account_id}:log-group:*"]
+    resources = ["arn:aws:logs:${var.region}:${local.account_id}:log-group:/pacer/runners/${each.key}/*"]
   }
   statement {
     actions   = ["cloudwatch:PutMetricData"]
     resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = ["CWAgent"]
+    }
   }
 }
 
@@ -83,7 +92,7 @@ resource "aws_iam_role_policy" "runner_cloudwatch" {
   for_each = { for k, v in var.runners : k => v if v.enable_cloudwatch_logs }
   name     = "cloudwatch-write"
   role     = aws_iam_role.runner[each.key].id
-  policy   = data.aws_iam_policy_document.runner_cloudwatch.json
+  policy   = data.aws_iam_policy_document.runner_cloudwatch[each.key].json
 }
 
 # Flatten (runner, policy_arn) pairs so each attachment gets a unique key.
