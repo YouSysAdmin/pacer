@@ -109,3 +109,65 @@ func TestWebhook_LateQueuedEventIsCheckedWithGitHub(t *testing.T) {
 		})
 	}
 }
+
+// A process killed in the middle of a delivery leaves its row behind.
+func TestWebhook_InterruptedDeliveryCanBeRedelivered(t *testing.T) {
+	h := newHarness(t)
+	seedRepoBoundProject(t, h.rt, "p-1", "demo", "octocat/hello-world", "po-1", "default", true, nil)
+	body := workflowJobQueued("octocat/hello-world", 1, []string{"self-hosted", "demo"})
+	if _, err := persistDelivery(t.Context(), h.rt, "del-1", "workflow_job", body); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := h.rt.Store.Webhook.DeleteUnhandled(t.Context()); err != nil || n != 1 {
+		t.Fatalf("interrupted: %d %v", n, err)
+	}
+
+	hdr := map[string]string{"X-GitHub-Event": "workflow_job", "X-GitHub-Delivery": "del-1"}
+	if got := bodyOf(t, h.post(t, body, hdr)); !strings.Contains(got, "enqueued") {
+		t.Fatalf("redelivery: %s", got)
+	}
+
+	// A handled one survives the next start.
+	if n, err := h.rt.Store.Webhook.DeleteUnhandled(t.Context()); err != nil || n != 0 {
+		t.Fatalf("handled: %d %v", n, err)
+	}
+
+	if got := bodyOf(t, h.post(t, body, hdr)); !strings.Contains(got, "duplicate") {
+		t.Fatalf("handled delivery must dedup, got %s", got)
+	}
+}
+
+func TestWebhook_ForeignRunner(t *testing.T) {
+	for name, tc := range map[string]struct {
+		runner   string
+		recorded int64
+		foreign  bool
+		bound    string
+	}{
+		"ours":            {"ghr-i-1", 77, false, "i-1"},
+		"other name":      {"mine", 77, true, ""},
+		"borrowed name":   {"ghr-i-1", 5, true, ""},
+		"unknown machine": {"ghr-i-9", 77, true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			seedRepoBoundProject(t, h.rt, "p-1", "demo", "octocat/hello-world", "po-1", "default", true, nil)
+			seedRunningJob(t, h, "job-1", "i-1", 900)
+			if _, err := h.rt.DB.DB().ExecContext(t.Context(), `UPDATE instances SET gh_runner_id = ?`, tc.recorded); err != nil {
+				t.Fatal(err)
+			}
+
+			resp := h.post(t, workflowJobOnRunner("in_progress", "octocat/hello-world", 900, "", tc.runner),
+				map[string]string{"X-GitHub-Event": "workflow_job", "X-GitHub-Delivery": "d"})
+			if resp.StatusCode != 204 {
+				t.Fatalf("status %d", resp.StatusCode)
+			}
+
+			j, err := h.rt.Store.Job.Get(t.Context(), "job-1")
+			if err != nil || j.ForeignRunner != tc.foreign || j.RunnerInstanceID != tc.bound {
+				t.Fatalf("foreign=%v bound=%q %v", j.ForeignRunner, j.RunnerInstanceID, err)
+			}
+		})
+	}
+}

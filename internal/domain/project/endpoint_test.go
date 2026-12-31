@@ -17,6 +17,7 @@ import (
 
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/domain/project"
+	"github.com/yousysadmin/pacer/internal/models/audit"
 	jobmodel "github.com/yousysadmin/pacer/internal/models/job"
 	poolmodel "github.com/yousysadmin/pacer/internal/models/pool"
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
@@ -259,5 +260,34 @@ func TestProjectUpdate_ScopeAndOrgAreFixedWhileInUse(t *testing.T) {
 				t.Fatalf("want %d, got %d: %s", tc.want, resp.StatusCode, bodyText(t, resp))
 			}
 		})
+	}
+}
+
+func TestUpdate_AuditNamesTheChanges(t *testing.T) {
+	app, rt := newApp(t)
+	app.Put("/api/projects/:id", (&project.Handler{Runtime: rt}).Update)
+	if err := rt.Store.Project.Put(t.Context(), &projectmodel.Project{ID: "p", Name: "demo", Scope: "org", OrgName: "octo", OrgGitHubID: 5, Disabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ body, want string }{
+		{`{"name":"demo","scope":"org","org_name":"octo","runner_group_id":3}`, `"changed":["disabled","runner_group_id"]`},
+		{`{"name":"demo","scope":"org","org_name":"octo","runner_group_id":3}`, `"changed":[]`},
+	} {
+		req := httptest.NewRequest("PUT", "/api/projects/p", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req, -1)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("%v %v", resp, err)
+		}
+
+		entries, err := rt.Store.Audit.List(t.Context(), audit.ListFilter{Action: audit.ActionProjectUpdated})
+		if err != nil || len(entries) == 0 {
+			t.Fatalf("audit: %v %v", entries, err)
+		}
+
+		if d := entries[0].Detail; !strings.Contains(d, tc.want) || !strings.Contains(d, `"runner_group_id":3`) {
+			t.Errorf("want %s in %s", tc.want, d)
+		}
 	}
 }

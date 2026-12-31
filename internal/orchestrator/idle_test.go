@@ -42,6 +42,9 @@ func exec(t *testing.T, rt *env.Runtime, q string, args ...any) {
 	}
 }
 
+const waitingJob = `INSERT INTO jobs (id, gh_job_id, gh_run_id, installation_id, repo_full_name, project_id, pool_id, status, queued_at, payload)
+	VALUES ('job-C', 9, 9, 1, 'octocat/hello-world', 'p-1', 'po-1', 'claimed', '2026-01-02T03:04:05Z', '{}')`
+
 func TestReapIdle(t *testing.T) {
 	for name, tc := range map[string]struct {
 		ago     time.Duration
@@ -57,6 +60,9 @@ func TestReapIdle(t *testing.T) {
 		"launch job still queued": {ago: time.Hour, sql: []string{`UPDATE jobs SET status = 'claimed', completed_at = NULL, runner_instance_id = NULL WHERE id = 'job-B'`}},
 		"runs another job":        {ago: time.Hour, sql: []string{`UPDATE jobs SET status = 'running', completed_at = NULL WHERE id = 'job-A'`}},
 		"a job waits for it":      {ago: time.Hour, sql: []string{`UPDATE jobs SET status = 'claimed', completed_at = NULL, runner_instance_id = NULL, instance_id = 'i-new' WHERE id = 'job-A'`}},
+		"spent, others wait":      {ago: time.Hour, sql: []string{waitingJob}, killed: true},
+		"unused, others wait":     {ago: time.Hour, sql: []string{waitingJob, `UPDATE jobs SET runner_instance_id = 'i-aaa' WHERE id = 'job-A'`}},
+		"job on a foreign runner": {ago: time.Hour, sql: []string{`UPDATE jobs SET status = 'running', completed_at = NULL, runner_instance_id = NULL, foreign_runner = 1 WHERE id = 'job-B'`}, killed: true},
 		"registered just now":     {ago: 20 * time.Minute, sql: []string{`UPDATE instances SET registered_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`}},
 		"pool disabled":           {ago: 2 * time.Minute, sql: []string{`UPDATE pools SET disabled = 1`}, runners: fakeRunners{busy: true}, killed: true},
 		"project disabled":        {ago: 2 * time.Minute, sql: []string{`UPDATE projects SET disabled = 1`}, killed: true},
@@ -98,7 +104,7 @@ func TestNextOrphans_TakesTurns(t *testing.T) {
 	now := time.Now()
 	turns := map[string]int{}
 	for sweep := range 2 {
-		batch := r.nextOrphans(slices.Clone(jobs))
+		batch := r.nextOrphans(slices.Clone(jobs), now)
 		if len(batch) != orphanBatch {
 			t.Fatalf("batch of %d", len(batch))
 		}
@@ -113,7 +119,7 @@ func TestNextOrphans_TakesTurns(t *testing.T) {
 		t.Fatalf("only %d of %d jobs had a turn", len(turns), len(jobs))
 	}
 
-	r.nextOrphans(jobs[:1])
+	r.nextOrphans(jobs[:1], now)
 	if len(r.orphanSeen) != 1 {
 		t.Fatalf("settled jobs stay remembered: %d", len(r.orphanSeen))
 	}

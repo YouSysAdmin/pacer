@@ -173,3 +173,62 @@ func TestJob_RunnerWantedAndRanOtherJob(t *testing.T) {
 		}
 	}
 }
+
+// A job on a runner Pacer did not launch takes no slot, and does not
+// count as waiting for one.
+func TestJob_Foreign(t *testing.T) {
+	f := newFixture(t)
+	now := time.Now().UTC()
+	f.exec(t, `UPDATE pools SET max_concurrent_runners = 1`)
+	f.exec(t, `UPDATE projects SET max_concurrent_runners = 1`)
+	f.exec(t, `UPDATE repos SET max_concurrent_runners = 1`)
+	mustPut(t, f, "foreign", jobmodel.StatusRunning, now.Add(-3*time.Hour), nil, 0)
+	mustPut(t, f, "queued", jobmodel.StatusQueued, now, nil, 0)
+	if got, err := f.store.Claim(t.Context(), now.Add(time.Second)); err != nil || got != nil {
+		t.Fatalf("claimed over the cap: %v %v", got, err)
+	}
+
+	if err := f.store.MarkForeign(t.Context(), "foreign"); err != nil {
+		t.Fatal(err)
+	}
+
+	if j := f.get(t, "foreign"); !j.ForeignRunner {
+		t.Fatalf("not stored: %+v", j)
+	}
+
+	if wanted, err := f.store.RunnerWanted(t.Context(), f.get(t, "queued")); err != nil || wanted {
+		t.Errorf("RunnerWanted: %v %v", wanted, err)
+	}
+
+	f.exec(t, `UPDATE jobs SET instance_id = 'i-spare' WHERE id = 'foreign'`)
+	if j, err := f.store.GetByInstanceID(t.Context(), "i-spare"); err != nil || j != nil {
+		t.Errorf("the launched host does not run it: %v %v", j, err)
+	}
+
+	if got, err := f.store.Claim(t.Context(), now.Add(time.Second)); err != nil || got == nil || got.ID != "queued" {
+		t.Fatalf("Claim: %v %v", got, err)
+	}
+
+	for started, want := range map[time.Duration]int{30 * time.Minute: 0, 2 * time.Hour: 1} {
+		f.exec(t, `UPDATE jobs SET started_at = ? WHERE id = 'foreign'`, now.Add(-started))
+		if jobs, err := f.store.ListOrphaned(t.Context(), now, 10); err != nil || len(jobs) != want {
+			t.Errorf("started %v ago: listed %d %v", started, len(jobs), err)
+		}
+	}
+
+	if err := f.store.BindRunnerInstance(t.Context(), "foreign", "i-x"); err != nil {
+		t.Fatal(err)
+	}
+
+	if j := f.get(t, "foreign"); j.ForeignRunner {
+		t.Error("still foreign after it was bound")
+	}
+
+	if err := f.store.MarkForeign(t.Context(), "foreign"); !errors.Is(err, ErrStatusConflict) {
+		t.Errorf("bound job: want ErrStatusConflict, got %v", err)
+	}
+
+	if err := f.store.MarkForeign(t.Context(), "missing"); !errors.Is(err, ErrJobMissing) {
+		t.Errorf("missing job: %v", err)
+	}
+}

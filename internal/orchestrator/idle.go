@@ -43,7 +43,7 @@ func (r *Reaper) reapIdle(ctx context.Context, c ec2API, i *instance.Instance, p
 		since = *i.RegisteredAt
 	}
 
-	displaced := launch.RunnerInstanceID != "" && launch.RunnerInstanceID != i.ID
+	displaced := launch.ForeignRunner || (launch.RunnerInstanceID != "" && launch.RunnerInstanceID != i.ID)
 	switch {
 	case launch.CompletedAt != nil && launch.CompletedAt.After(since):
 		since = *launch.CompletedAt
@@ -70,9 +70,18 @@ func (r *Reaper) reapIdle(ctx context.Context, c ec2API, i *instance.Instance, p
 		return err
 	}
 
-	wanted, err := r.Runtime.Store.Job.RunnerWanted(ctx, launch)
-	if err != nil || wanted {
+	// A runner takes one job, so a host that had one is of no use to the
+	// jobs still waiting.
+	spent, err := r.Runtime.Store.Job.RanOtherJob(ctx, i.ID, "")
+	if err != nil {
 		return err
+	}
+
+	if !spent {
+		wanted, err := r.Runtime.Store.Job.RunnerWanted(ctx, launch)
+		if err != nil || wanted {
+			return err
+		}
 	}
 
 	// A busy runner here has a job whose webhooks never arrived. It may

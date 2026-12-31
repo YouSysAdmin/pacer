@@ -8,9 +8,12 @@
 package server
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"runtime/debug"
 	"time"
@@ -49,7 +52,16 @@ const (
 	// front (60s on AWS). Otherwise it reuses connections closed here.
 	idleTimeout = 2 * time.Minute
 
+	// writeTimeout bounds one response, so a client that stops reading
+	// does not keep its connection.
+	writeTimeout = time.Minute
+
+	shutdownTimeout = 15 * time.Second
+
 	maxConnections = 10_000
+
+	// maxClientConnections applies to one IPv4 address or IPv6 /64.
+	maxClientConnections = 512
 )
 
 // New builds the Fiber app and resolves the TLS config in one step.
@@ -67,7 +79,13 @@ func New(opts Options) (*Server, error) {
 		BodyLimit:             bodyLimit,
 		ReadTimeout:           readTimeout,
 		IdleTimeout:           idleTimeout,
-		Concurrency:           maxConnections,
+		WriteTimeout:          writeTimeout,
+
+		// Never reached: limitListener refuses connections before.
+		Concurrency: 2 * maxConnections,
+
+		// Returns the body buffers of idle connections.
+		ReduceMemoryUsage: true,
 	}
 	// Fiber treats the TCP peer's address as c.IP() by default.
 	// When operators terminate TLS at a reverse proxy / ALB and only
@@ -105,25 +123,41 @@ func New(opts Options) (*Server, error) {
 // errCh path keeps working unchanged.
 func (s *Server) Start() error {
 	addr := s.rt.Config.Server.Addr
+	network, mode := fiber.NetworkTCP4, "none"
 	if s.tlsCfg != nil {
-		mode := s.rt.Config.Server.TLS.Mode
-		ln, err := tls.Listen("tcp", addr, s.tlsCfg)
-		if err != nil {
-			return fmt.Errorf("tls listen %s: %w", addr, err)
-		}
-
-		slog.Info("server start", "addr", addr, "tls", mode)
-
-		return s.app.Listener(ln)
+		network, mode = fiber.NetworkTCP, s.rt.Config.Server.TLS.Mode
 	}
 
-	slog.Info("server start", "addr", addr, "tls", "none")
+	ln, err := net.Listen(network, addr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", addr, err)
+	}
 
-	return s.app.Listen(addr)
+	slog.Info("server start", "addr", addr, "tls", mode)
+
+	return s.serve(ln, maxConnections, maxClientConnections)
 }
 
+func (s *Server) serve(ln net.Listener, limit, perClient int) error {
+	ln = newLimitListener(ln, limit, perClient, s.rt.Config.Server.TrustedProxies)
+	if s.tlsCfg != nil {
+		ln = tls.NewListener(ln, s.tlsCfg)
+	}
+
+	return s.app.Listener(ln)
+}
+
+// Shutdown waits for open requests, but not longer than
+// shutdownTimeout.
 func (s *Server) Shutdown() error {
-	return s.app.Shutdown()
+	err := s.app.ShutdownWithTimeout(shutdownTimeout)
+	if errors.Is(err, context.DeadlineExceeded) {
+		slog.Warn("shutdown: requests still open, closing anyway")
+
+		return nil
+	}
+
+	return err
 }
 
 // safeRecover catches panics inside any downstream handler, logs the

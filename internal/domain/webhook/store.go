@@ -55,3 +55,23 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 
 	return err
 }
+
+func (s *Store) MarkHandled(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE webhook_deliveries SET processed = 1 WHERE id = ?`, id)
+
+	return err
+}
+
+// DeleteUnhandled removes the rows a crash left behind, so that their
+// redelivery is not taken for a duplicate. Only for startup: a delivery
+// in progress looks the same.
+func (s *Store) DeleteUnhandled(ctx context.Context) (int, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM webhook_deliveries WHERE processed = 0`)
+	if err != nil {
+		return 0, err
+	}
+
+	n, err := res.RowsAffected()
+
+	return int(n), err
+}

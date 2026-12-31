@@ -8,13 +8,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"reflect"
-	"slices"
 
 	"uuid"
 
+	"github.com/yousysadmin/pacer/internal/core/auditing"
 	"github.com/yousysadmin/pacer/internal/core/ec2lt"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/models/audit"
@@ -113,7 +111,7 @@ func AuditDetail(before, after *poolmodel.Pool, source string) string {
 	}
 
 	if before != nil {
-		d["changed"] = changedFields(before, after)
+		d["changed"] = auditing.ChangedFields(before, after, "launch_template_id", "launch_template_version")
 	}
 
 	if source != "" {
@@ -121,37 +119,4 @@ func AuditDetail(before, after *poolmodel.Pool, source string) string {
 	}
 
 	return audit.Detail(d)
-}
-
-// changedFields lists the JSON names of the operator's fields that
-// differ. Bookkeeping fields change on every save and are left out.
-func changedFields(before, after *poolmodel.Pool) []string {
-	a, b := jsonFields(before), jsonFields(after)
-	changed := []string{}
-	for k := range b {
-		if !reflect.DeepEqual(a[k], b[k]) {
-			changed = append(changed, k)
-		}
-	}
-
-	for k := range a {
-		if _, ok := b[k]; !ok {
-			changed = append(changed, k)
-		}
-	}
-
-	changed = slices.DeleteFunc(changed, func(k string) bool {
-		return slices.Contains([]string{"created_at", "updated_at", "launch_template_id", "launch_template_version"}, k)
-	})
-	slices.Sort(changed)
-
-	return changed
-}
-
-func jsonFields(p *poolmodel.Pool) map[string]any {
-	b, _ := json.Marshal(p)
-	m := map[string]any{}
-	_ = json.Unmarshal(b, &m)
-
-	return m
 }

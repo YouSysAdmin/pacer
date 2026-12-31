@@ -114,7 +114,7 @@ func (h *Handler) OIDCCallback(c *fiber.Ctx) error {
 	}
 
 	tok, err := authenticator.CreateToken(
-		h.Runtime.Config.Auth.JWTSecret,
+		h.Runtime.Config.Auth.JWTSecret, authenticator.MethodOIDC,
 		u.ID, strings.ToLower(strings.TrimSpace(claims.Email)), u.RefreshVersion,
 		sessionTTL(h.Runtime),
 	)
@@ -197,10 +197,6 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 				return existing, nil
 			}
 
-			existing.OIDCIssuer = issuer
-			existing.OIDCSubject = claims.Subject
-			existing.PasswordHash = ""
-
 			_ = h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 				ID:          uuid.New().String(),
 				ActorUserID: existing.ID,
@@ -212,7 +208,13 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 				OccurredAt:  time.Now().UTC(),
 			})
 
-			return existing, nil
+			// The link changed the session version.
+			linkedUser, err := h.Runtime.Store.User.GetByID(c.UserContext(), existing.ID)
+			if err == nil && linkedUser == nil {
+				err = errors.New("the account was deleted during sign-in")
+			}
+
+			return linkedUser, err
 		}
 	}
 

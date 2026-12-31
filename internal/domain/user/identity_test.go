@@ -67,7 +67,7 @@ func TestUser_LinkOIDC_DropsThePassword(t *testing.T) {
 		t.Fatalf("link: %v %v", ok, err)
 	}
 
-	if u := mustGet(t, s, "on"); u.OIDCIssuer != "https://one" || u.OIDCSubject != "s1" || u.PasswordHash != "" {
+	if u := mustGet(t, s, "on"); u.OIDCIssuer != "https://one" || u.OIDCSubject != "s1" || u.PasswordHash != "" || u.RefreshVersion != 1 {
 		t.Errorf("linked: %+v", u)
 	}
 
@@ -86,11 +86,16 @@ func TestUser_SettleOIDCLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if u := mustGet(t, s, "old"); u.OIDCIssuer != "https://now" || u.PasswordHash != "" {
+	// A restart must not end SSO sessions.
+	if err := s.SettleOIDCLinks(t.Context(), "https://now"); err != nil {
+		t.Fatal(err)
+	}
+
+	if u := mustGet(t, s, "old"); u.OIDCIssuer != "https://now" || u.PasswordHash != "" || u.RefreshVersion != 1 {
 		t.Errorf("old: %+v", u)
 	}
 
-	if u := mustGet(t, s, "new"); u.OIDCIssuer != "https://prev" {
+	if u := mustGet(t, s, "new"); u.OIDCIssuer != "https://prev" || u.RefreshVersion != 0 {
 		t.Errorf("new: %+v", u)
 	}
 

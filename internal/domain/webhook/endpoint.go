@@ -105,6 +105,11 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 	}()
 	err = h.dispatch(c, event, body, delivery)
 	handled = err == nil && c.Response().StatusCode() < fiber.StatusInternalServerError
+	if handled {
+		if err := h.Runtime.Store.Webhook.MarkHandled(context.WithoutCancel(ctx), delivery); err != nil {
+			slog.Warn("webhook: delivery not marked as handled", "delivery", delivery, "err", err)
+		}
+	}
 
 	return err
 }
@@ -509,6 +514,7 @@ func (h *Handler) reconcileRunner(ctx context.Context, j *job.Job, p *workflowJo
 		if name != "" {
 			slog.Warn("webhook: job ran on a runner pacer did not spawn",
 				"job_id", j.ID, "runner", name, "gh_job_id", p.WorkflowJob.ID)
+			h.markForeign(ctx, j)
 		}
 
 		return
@@ -526,9 +532,10 @@ func (h *Handler) reconcileRunner(ctx context.Context, j *job.Job, p *workflowJo
 		return
 	}
 
-	if inst == nil || inst.PoolID != j.PoolID {
+	if !inst.IsRunner(j.PoolID, p.WorkflowJob.RunnerID) {
 		slog.Warn("webhook: runner name does not match an instance of the job's pool",
 			"job_id", j.ID, "runner", name, "gh_job_id", p.WorkflowJob.ID)
+		h.markForeign(ctx, j)
 
 		return
 	}
@@ -562,6 +569,13 @@ func (h *Handler) reconcileRunner(ctx context.Context, j *job.Job, p *workflowJo
 		}),
 		OccurredAt: time.Now().UTC(),
 	})
+}
+
+func (h *Handler) markForeign(ctx context.Context, j *job.Job) {
+	err := h.Runtime.Store.Job.MarkForeign(ctx, j.ID)
+	if err != nil && !errors.Is(err, jobstore.ErrStatusConflict) {
+		slog.Warn("webhook: foreign runner not recorded", "job_id", j.ID, "err", err)
+	}
 }
 
 func (h *Handler) markRunning(ctx context.Context, c *fiber.Ctx, p *workflowJobPayload, raw []byte) error {

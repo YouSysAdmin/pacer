@@ -19,8 +19,13 @@ import (
 // RefreshVersion must equal the user's, so raising it there ends every
 // session issued before.
 type Claims struct {
-	UserID         string    `json:"user_id"`
-	Email          string    `json:"email"`
+	UserID string `json:"user_id"`
+	Email  string `json:"email"`
+
+	// Method is the sign-in method, MethodLocal or MethodOIDC. Empty in
+	// tokens of older versions.
+	Method string `json:"method"`
+
 	RefreshVersion int       `json:"refresh_version"`
 	Expiry         time.Time `json:"expiry"`
 }
@@ -37,10 +42,16 @@ const (
 	jwtAudience = "pacer-session"
 )
 
+// Sign-in methods of a session.
+const (
+	MethodLocal = "local"
+	MethodOIDC  = "oidc"
+)
+
 // CreateToken signs a session JWT for the given user.
 // TTL is the lifetime. A sensible value is 12h-24h for an operator console.
 // The secret comes from auth.jwt_secret in YAML (HS256).
-func CreateToken(secret, userID, email string, refreshVersion int, ttl time.Duration) (string, error) {
+func CreateToken(secret, method, userID, email string, refreshVersion int, ttl time.Duration) (string, error) {
 	if secret == "" {
 		return "", errors.New("jwt secret not configured")
 	}
@@ -50,6 +61,7 @@ func CreateToken(secret, userID, email string, refreshVersion int, ttl time.Dura
 		"user_id": userID,
 		"email":   email,
 		"rv":      refreshVersion,
+		"am":      method,
 		"iss":     jwtIssuer,
 		"aud":     jwtAudience,
 		"iat":     now.Unix(),
@@ -115,6 +127,7 @@ func ParseToken(secret, raw string) (*Claims, error) {
 
 	uid, _ := mc["user_id"].(string)
 	email, _ := mc["email"].(string)
+	method, _ := mc["am"].(string)
 	if uid == "" {
 		return nil, errors.New("invalid token user_id")
 	}
@@ -134,6 +147,7 @@ func ParseToken(secret, raw string) (*Claims, error) {
 	return &Claims{
 		UserID:         uid,
 		Email:          email,
+		Method:         method,
 		RefreshVersion: int(rv),
 		Expiry:         time.Unix(int64(expRaw), 0),
 	}, nil

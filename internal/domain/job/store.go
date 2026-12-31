@@ -35,6 +35,10 @@ var ErrJobMissing = errors.New("job: row missing")
 // cannot both win a read-then-write race.
 var ErrStatusConflict = errors.New("job: status does not allow transition")
 
+// foreignGrace leaves a job on a foreign runner time for its completed
+// webhook.
+const foreignGrace = time.Hour
+
 // terminalStatuses is the SQL list of states no webhook or runner
 // callback may overwrite. A late redelivery after the reaper or the
 // orchestrator finalized the row must be a no-op.
@@ -129,7 +133,7 @@ func (s *Store) GetByInstanceID(ctx context.Context, instanceID string) (*jobmod
 	return s.scanOne(ctx,
 		`WHERE status NOT IN `+terminalStatuses+`
 		   AND (runner_instance_id = ?
-		        OR (runner_instance_id IS NULL AND instance_id = ?))
+		        OR (runner_instance_id IS NULL AND foreign_runner = 0 AND instance_id = ?))
 		 ORDER BY (runner_instance_id IS NULL), queued_at DESC
 		 LIMIT 1`, instanceID, instanceID)
 }
@@ -170,14 +174,14 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (*jobmodel.Job, error)
           AND (
               SELECT COUNT(*) FROM jobs jc
               WHERE jc.pool_id = j.pool_id
-                AND jc.status IN ('claimed','starting','running')
+                AND jc.status IN ('claimed','starting','running') AND jc.foreign_runner = 0
           ) < po.max_concurrent_runners
           AND (
               pr.max_concurrent_runners <= 0
               OR (
                   SELECT COUNT(*) FROM jobs jc
                   WHERE jc.project_id = j.project_id
-                    AND jc.status IN ('claimed','starting','running')
+                    AND jc.status IN ('claimed','starting','running') AND jc.foreign_runner = 0
               ) < pr.max_concurrent_runners
           )
           AND (
@@ -186,7 +190,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (*jobmodel.Job, error)
               OR (
                   SELECT COUNT(*) FROM jobs jc
                   WHERE jc.repo_full_name = j.repo_full_name
-                    AND jc.status IN ('claimed','starting','running')
+                    AND jc.status IN ('claimed','starting','running') AND jc.foreign_runner = 0
               ) < re.max_concurrent_runners
           )
         ORDER BY j.queued_at ASC
@@ -254,8 +258,17 @@ func (s *Store) StampSpawn(ctx context.Context, id, instanceID, callbackTokenHas
 // history and does not get rewritten by a late redelivery.
 func (s *Store) BindRunnerInstance(ctx context.Context, id, instanceID string) error {
 	return s.execTransition(ctx, id,
-		`UPDATE jobs SET runner_instance_id = ? WHERE id = ? AND status NOT IN `+terminalStatuses,
+		`UPDATE jobs SET runner_instance_id = ?, foreign_runner = 0 WHERE id = ? AND status NOT IN `+terminalStatuses,
 		instanceID, id)
+}
+
+// MarkForeign records that GitHub ran the job on a runner Pacer did not
+// launch. Such a job holds no concurrency slot. ErrStatusConflict means
+// the job is over or already bound to an instance.
+func (s *Store) MarkForeign(ctx context.Context, id string) error {
+	return s.execTransition(ctx, id,
+		`UPDATE jobs SET foreign_runner = 1 WHERE id = ? AND runner_instance_id IS NULL AND status NOT IN `+terminalStatuses,
+		id)
 }
 
 // ConsumeBootstrap atomically reads-and-clears the bootstrap_token for
@@ -304,7 +317,7 @@ func (s *Store) ConsumeBootstrap(ctx context.Context, instanceID string, ttl tim
                       WHERE w.id <> j.id
                         AND w.pool_id = j.pool_id
                         AND w.status IN ('claimed','starting','running')
-                        AND w.runner_instance_id IS NULL
+                        AND w.runner_instance_id IS NULL AND w.foreign_runner = 0
                         AND (pr.scope = 'org' OR w.repo_full_name = j.repo_full_name)
                   )
               )
@@ -633,7 +646,7 @@ func (s *Store) RunnerWanted(ctx context.Context, j *jobmodel.Job) (bool, error)
             WHERE w.id <> ?
               AND w.pool_id = ?
               AND w.status IN ('claimed','starting','running')
-              AND w.runner_instance_id IS NULL
+              AND w.runner_instance_id IS NULL AND w.foreign_runner = 0
               AND (pr.scope = 'org' OR w.repo_full_name = ?)
         )`, j.ID, j.PoolID, j.RepoFullName).Scan(&wanted)
 
@@ -658,17 +671,23 @@ func (s *Store) RanOtherJob(ctx context.Context, instanceID, id string) (bool, e
 // Without a runner the usual cause is GitHub giving another job to
 // that instance. With one, the completed webhook never came. Either
 // row still holds a concurrency slot, and nothing else revisits it.
+//
+// Jobs on foreign runners have no host to watch. They follow at the end
+// of the list, foreignGrace after their start.
 func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) ([]*jobmodel.Job, error) {
 	rows, err := s.db.QueryContext(ctx, jobListSelect+`
         WHERE status IN ('claimed','starting','running')
-          AND EXISTS (
-              SELECT 1 FROM instances i
-              WHERE i.id = COALESCE(jobs.runner_instance_id, jobs.instance_id)
-                AND i.state IN ('terminated','reaped')
-                AND i.terminated_at <= ?
+          AND (
+              (foreign_runner = 1 AND started_at <= ?)
+              OR (foreign_runner = 0 AND EXISTS (
+                  SELECT 1 FROM instances i
+                  WHERE i.id = COALESCE(jobs.runner_instance_id, jobs.instance_id)
+                    AND i.state IN ('terminated','reaped')
+                    AND i.terminated_at <= ?
+              ))
           )
-        ORDER BY queued_at ASC
-        LIMIT ?`, dbutil.UTC(cutoff), limit)
+        ORDER BY foreign_runner, queued_at ASC
+        LIMIT ?`, dbutil.UTC(cutoff.Add(-foreignGrace)), dbutil.UTC(cutoff), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -701,6 +720,7 @@ func (s *Store) RequeueOrphaned(ctx context.Context, id, instanceID string) erro
             claimed_at = NULL,
             started_at = NULL,
             next_retry_at = NULL,
+            foreign_runner = 0,
             attempts = attempts + 1
         WHERE id = ?
           AND instance_id = ?
@@ -839,7 +859,7 @@ func buildJobWhere(f jobmodel.ListFilter) (string, []any) {
 // column, no chance of the projections drifting out of scan order.
 const (
 	jobColsHead = `id, gh_job_id, gh_run_id, installation_id, repo_full_name,
-       project_id, pool_id, status, instance_id, runner_instance_id,
+       project_id, pool_id, status, instance_id, runner_instance_id, foreign_runner,
        callback_token_hash,
        queued_at, claimed_at, started_at, completed_at,
        failure_stage, failure_message, `
@@ -880,7 +900,7 @@ func scanJobRow(r interface{ Scan(...any) error }) (*jobmodel.Job, error) {
 	var status, senderLogin, payload string
 	if err := r.Scan(&j.ID, &j.GHJobID, &j.GHRunID, &j.InstallationID,
 		&j.RepoFullName, &j.ProjectID, &poolID,
-		&status, &instID, &runnerInstID, &callbackHash,
+		&status, &instID, &runnerInstID, &j.ForeignRunner, &callbackHash,
 		&j.QueuedAt, &claimedAt, &startedAt, &completedAt,
 		&failStage, &failMsg, &failLog, &costUSD,
 		&j.Attempts, &nextRetryAt, &senderLogin, &payload, &bootstrapTok); err != nil {

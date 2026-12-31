@@ -77,7 +77,7 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 
 	tok, err := authenticator.CreateToken(
-		h.Runtime.Config.Auth.JWTSecret,
+		h.Runtime.Config.Auth.JWTSecret, authenticator.MethodLocal,
 		u.ID, u.Email, u.RefreshVersion,
 		sessionTTL(h.Runtime),
 	)
@@ -111,18 +111,19 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 // The route is open: a caller without a live session only gets the
 // cookie cleared.
 func (h *Handler) Logout(c *fiber.Ctx) error {
-	raw := SessionToken(c)
-	c.Cookie(buildSessionCookie(h.Runtime, "", -time.Hour))
-
-	claims, err := authenticator.ParseToken(h.Runtime.Config.Auth.JWTSecret, raw)
+	claims, err := authenticator.ParseToken(h.Runtime.Config.Auth.JWTSecret, SessionToken(c))
 	if err != nil {
+		c.Cookie(buildSessionCookie(h.Runtime, "", -time.Hour))
+
 		return response.NoContent(c)
 	}
 
 	if err := h.Runtime.Store.User.RevokeSessions(c.UserContext(), claims.UserID, claims.RefreshVersion); err != nil {
+		// The cookie stays, so that another try can end the sessions.
 		return response.Internal(c, err)
 	}
 
+	c.Cookie(buildSessionCookie(h.Runtime, "", -time.Hour))
 	slog.Info("auth: logout", "user_id", claims.UserID, "email", claims.Email)
 
 	return response.NoContent(c)

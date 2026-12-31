@@ -5,6 +5,7 @@
 package server
 
 import (
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -20,6 +21,13 @@ import (
 // session was issued.
 func (s *Server) signIn(t *testing.T, idp *oidcutil.IDP, sub, email string) (location string, ok bool) {
 	t.Helper()
+	location, ck := s.signInCookie(t, idp, sub, email)
+
+	return location, ck != nil
+}
+
+func (s *Server) signInCookie(t *testing.T, idp *oidcutil.IDP, sub, email string) (string, *http.Cookie) {
+	t.Helper()
 	start := s.request(t, "GET", "/api/auth/oidc/start")
 	loc, err := url.Parse(start.Header.Get("Location"))
 	if err != nil {
@@ -30,7 +38,7 @@ func (s *Server) signIn(t *testing.T, idp *oidcutil.IDP, sub, email string) (loc
 	idp.SetClaims(map[string]any{"sub": sub, "email": email, "email_verified": true, "nonce": q.Get("nonce")})
 	back := s.request(t, "GET", "/api/auth/oidc/callback?code=c&state="+q.Get("state"), responseCookie(start, pacoidc.StateCookie))
 
-	return back.Header.Get("Location"), responseCookie(back, authdomain.SessionCookie) != nil
+	return back.Header.Get("Location"), responseCookie(back, authdomain.SessionCookie)
 }
 
 func TestOIDCLinking(t *testing.T) {
@@ -59,7 +67,14 @@ func TestOIDCLinking(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			loc, ok := srv.signIn(t, idp, "s1", email)
+			loc, ck := srv.signInCookie(t, idp, "s1", email)
+			ok := ck != nil
+			if ok {
+				if got := srv.request(t, "GET", "/api/projects", ck).StatusCode; got != 200 {
+					t.Errorf("the new session does not work: %d", got)
+				}
+			}
+
 			if ok != tc.wantOK {
 				t.Fatalf("session=%v, redirected to %s", ok, loc)
 			}
@@ -84,6 +99,10 @@ func TestOIDCLinking(t *testing.T) {
 
 			if tc.subject != "s1" && u.PasswordHash != "" {
 				t.Error("linking must drop the local password")
+			}
+
+			if linked := tc.subject != "s1"; (u.RefreshVersion == 1) != linked {
+				t.Errorf("sessions from before the link: version %d", u.RefreshVersion)
 			}
 
 			if len(logins) != 1 || logins[0].ActorEmail != email {
@@ -132,7 +151,7 @@ func TestAudit_RecordsTheSignedInUser(t *testing.T) {
 func TestServer_TimeoutsAndLimits(t *testing.T) {
 	srv, _ := sessionServer(t, nil)
 	cfg := srv.app.Config()
-	if cfg.ReadTimeout != readTimeout || cfg.IdleTimeout != idleTimeout || cfg.Concurrency != maxConnections {
+	if cfg.ReadTimeout != readTimeout || cfg.IdleTimeout != idleTimeout || cfg.WriteTimeout != writeTimeout || cfg.Concurrency <= maxConnections {
 		t.Fatalf("read=%v idle=%v concurrency=%d", cfg.ReadTimeout, cfg.IdleTimeout, cfg.Concurrency)
 	}
 }

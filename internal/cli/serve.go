@@ -187,6 +187,13 @@ func runServe(cmd *cobra.Command, args []string) error {
 		awspreflight.LogResults(log, results)
 	}
 
+	// Before the server accepts deliveries again.
+	if n, err := rt.Store.Webhook.DeleteUnhandled(context.Background()); err != nil {
+		return fmt.Errorf("webhook deliveries: %w", err)
+	} else if n > 0 {
+		log.Warn("webhook deliveries were interrupted, waiting for GitHub to resend them", "count", n)
+	}
+
 	if rt.OIDC != nil {
 		if err := rt.Store.User.SettleOIDCLinks(context.Background(), rt.OIDC.Issuer()); err != nil {
 			return fmt.Errorf("oidc links: %w", err)

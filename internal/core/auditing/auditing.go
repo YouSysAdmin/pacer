@@ -19,7 +19,10 @@ package auditing
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
+	"reflect"
+	"slices"
 	"time"
 
 	"uuid"
@@ -79,5 +82,53 @@ func put(ctx context.Context, s Store, e *audit.Entry) {
 			"target_id", e.TargetID,
 			"err", err,
 		)
+	}
+}
+
+// ChangedFields lists the JSON names of the fields that differ between
+// two values of one struct type. Timestamps change on every save and are
+// left out, as are the names in ignore.
+func ChangedFields(before, after any, ignore ...string) []string {
+	a, b := jsonFields(before), jsonFields(after)
+	changed := []string{}
+	for k := range b {
+		if !reflect.DeepEqual(a[k], b[k]) && !(isEmpty(a[k]) && isEmpty(b[k])) {
+			changed = append(changed, k)
+		}
+	}
+
+	for k := range a {
+		if _, ok := b[k]; !ok && !isEmpty(a[k]) {
+			changed = append(changed, k)
+		}
+	}
+
+	changed = slices.DeleteFunc(changed, func(k string) bool {
+		return k == "created_at" || k == "updated_at" || slices.Contains(ignore, k)
+	})
+	slices.Sort(changed)
+
+	return changed
+}
+
+func jsonFields(v any) map[string]any {
+	b, _ := json.Marshal(v)
+	m := map[string]any{}
+	_ = json.Unmarshal(b, &m)
+
+	return m
+}
+
+// isEmpty is true for the forms a missing list or map can take.
+func isEmpty(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	default:
+		return false
 	}
 }

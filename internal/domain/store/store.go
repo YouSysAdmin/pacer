@@ -165,6 +165,10 @@ type JobStore interface {
 	// See the store method for why both are kept.
 	BindRunnerInstance(ctx context.Context, id, instanceID string) error
 
+	// MarkForeign records that the job runs on a runner Pacer did not
+	// launch.
+	MarkForeign(ctx context.Context, id string) error
+
 	// ConsumeBootstrap atomically reads-and-clears the cached
 	// bootstrap token for the job stamped with this instance_id.
 	// Returns ErrBootstrapUnavailable when no valid row matches
@@ -326,6 +330,12 @@ type WebhookStore interface {
 	// Delete removes one delivery row so it can be processed again.
 	Delete(ctx context.Context, id string) error
 	DeleteOlderThan(ctx context.Context, cutoff time.Time) (int, error)
+
+	// MarkHandled records that the delivery was processed.
+	MarkHandled(ctx context.Context, id string) error
+
+	// DeleteUnhandled removes the deliveries a crash interrupted.
+	DeleteUnhandled(ctx context.Context) (int, error)
 }
 
 // SettingsStore is the generic key-value store for pacer-managed

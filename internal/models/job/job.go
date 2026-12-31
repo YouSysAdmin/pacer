@@ -49,7 +49,11 @@ type Job struct {
 	// job at once: pool runners share a label set, so GitHub gives a
 	// queued job to whichever is free. This is the side the reaper
 	// trusts when deciding whose work it is about to end.
-	RunnerInstanceID  string     `json:"runner_instance_id,omitempty"`
+	RunnerInstanceID string `json:"runner_instance_id,omitempty"`
+
+	// ForeignRunner is set when GitHub ran the job on a runner Pacer
+	// did not launch.
+	ForeignRunner     bool       `json:"foreign_runner,omitzero"`
 	CallbackTokenHash string     `json:"-"` // sha256 of the callback token. HMAC payload is (job_id, exp_unix). Raw token never stored.
 	QueuedAt          time.Time  `json:"queued_at"`
 	ClaimedAt         *time.Time `json:"claimed_at,omitempty"`

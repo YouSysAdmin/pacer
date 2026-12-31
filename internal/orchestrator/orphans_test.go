@@ -278,3 +278,56 @@ func TestOrphan_LostAccessWithoutRunnerIsGivenUp(t *testing.T) {
 		t.Fatalf("want failed/orphaned, got %s/%s", j.Status, j.FailureStage)
 	}
 }
+
+func TestOrphan_ForeignRunner(t *testing.T) {
+	for name, tc := range map[string]struct {
+		gh      fakeGH
+		foreign bool
+		status  jobmodel.Status
+		marked  bool
+	}{
+		"found by the sweep":   {fakeGH{body: `{"status":"in_progress","runner_name":"other"}`}, false, jobmodel.StatusRunning, true},
+		"borrowed name":        {fakeGH{body: `{"status":"in_progress","runner_id":9,"runner_name":"ghr-i-aaa"}`}, false, jobmodel.StatusRunning, true},
+		"still running":        {fakeGH{body: `{"status":"in_progress","runner_name":"other"}`}, true, jobmodel.StatusRunning, true},
+		"finished":             {fakeGH{body: `{"status":"completed","conclusion":"success"}`}, true, jobmodel.StatusCompleted, true},
+		"access was withdrawn": {fakeGH{err: &ghapp.APIError{StatusCode: 403}}, true, jobmodel.StatusFailed, true},
+		"repo deleted":         {fakeGH{err: &ghapp.APIError{StatusCode: 404}}, true, jobmodel.StatusFailed, true},
+		"GitHub down":          {fakeGH{err: &ghapp.APIError{StatusCode: 503}}, true, jobmodel.StatusRunning, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rt := seedOrphan(t, 10*time.Minute)
+			exec(t, rt, `UPDATE instances SET gh_runner_id = 77`)
+			if tc.foreign {
+				// The webhook overtook the claim, so there is no host.
+				exec(t, rt, `UPDATE jobs SET foreign_runner = 1, instance_id = NULL, started_at = ? WHERE id = 'job-B'`, time.Now().UTC().Add(-2*time.Hour))
+			}
+
+			(&Reaper{Runtime: rt, gh: &tc.gh}).recoverOrphans(t.Context(), time.Now())
+			if j := getJob(t, rt, "job-B"); j.Status != tc.status || j.ForeignRunner != tc.marked || j.RunnerInstanceID != "" || tc.gh.calls != 1 {
+				t.Fatalf("%s foreign=%v runner=%q calls=%d", j.Status, j.ForeignRunner, j.RunnerInstanceID, tc.gh.calls)
+			}
+		})
+	}
+}
+
+func TestNextOrphans_AsksLessOftenAboutForeignRunners(t *testing.T) {
+	r := &Reaper{}
+	now := time.Now()
+	jobs := func() []*jobmodel.Job { return []*jobmodel.Job{{ID: "own"}, {ID: "foreign", ForeignRunner: true}} }
+	for _, tc := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 2}, {time.Minute, 1}, {foreignRecheck, 2}} {
+		at := now.Add(tc.after)
+		batch := r.nextOrphans(jobs(), at)
+		if len(batch) != tc.want {
+			t.Errorf("after %v: %d jobs, want %d", tc.after, len(batch), tc.want)
+		}
+
+		if tc.after == 0 {
+			for _, j := range batch {
+				r.orphanSeen[j.ID] = at
+			}
+		}
+	}
+}

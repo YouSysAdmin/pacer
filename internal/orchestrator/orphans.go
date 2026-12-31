@@ -33,6 +33,8 @@ const (
 	// unsettled before it is failed to free its concurrency slot.
 	orphanGiveUp = time.Hour
 
+	foreignRecheck = 15 * time.Minute
+
 	// orphanBatch bounds the GitHub calls one sweep can make, and
 	// orphanScan the jobs it picks them from.
 	orphanBatch = 20
@@ -80,7 +82,7 @@ func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 
 	fetchCtx, cancel := context.WithTimeout(ctx, orphanFetchBudget)
 	defer cancel()
-	for _, j := range r.nextOrphans(jobs) {
+	for _, j := range r.nextOrphans(jobs, now) {
 		if fetchCtx.Err() != nil {
 			return
 		}
@@ -98,7 +100,9 @@ func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 
 // nextOrphans picks the jobs looked at longest ago. Jobs that cannot be
 // settled yet would otherwise fill every batch and hold up the rest.
-func (r *Reaper) nextOrphans(jobs []*jobmodel.Job) []*jobmodel.Job {
+// Jobs on foreign runners can run for days, so they are asked about
+// less often.
+func (r *Reaper) nextOrphans(jobs []*jobmodel.Job, now time.Time) []*jobmodel.Job {
 	seen := make(map[string]time.Time, len(jobs))
 	for _, j := range jobs {
 		if t, ok := r.orphanSeen[j.ID]; ok {
@@ -107,6 +111,9 @@ func (r *Reaper) nextOrphans(jobs []*jobmodel.Job) []*jobmodel.Job {
 	}
 
 	r.orphanSeen = seen
+	jobs = slices.DeleteFunc(jobs, func(j *jobmodel.Job) bool {
+		return j.ForeignRunner && now.Sub(seen[j.ID]) < foreignRecheck
+	})
 	slices.SortStableFunc(jobs, func(a, b *jobmodel.Job) int {
 		return seen[a.ID].Compare(seen[b.ID])
 	})
@@ -138,6 +145,7 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 	var gh struct {
 		Status     string `json:"status"`
 		Conclusion string `json:"conclusion"`
+		RunnerID   int64  `json:"runner_id"`
 		RunnerName string `json:"runner_name"`
 
 		CompletedAt time.Time `json:"completed_at"`
@@ -150,7 +158,7 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 	switch gh.Status {
 	case "queued":
 		// Requeueing a job that already ran could run it twice.
-		if hadRunner {
+		if hadRunner || j.ForeignRunner {
 			return r.waitOrGiveUp(ctx, j, "the runner ended and GitHub still has the job queued", now)
 		}
 
@@ -177,9 +185,13 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 		}
 
 		// The webhook naming the runner was lost.
+		if j.ForeignRunner || gh.RunnerName == "" {
+			return nil
+		}
+
 		instID, ok := strings.CutPrefix(gh.RunnerName, jobmodel.RunnerNamePrefix)
 		if !ok || instID == "" {
-			return nil
+			return r.Runtime.Store.Job.MarkForeign(ctx, j.ID)
 		}
 
 		host, err := r.Runtime.Store.Instance.Get(ctx, instID)
@@ -187,8 +199,8 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 			return err
 		}
 
-		if host == nil || host.PoolID != j.PoolID {
-			return nil
+		if !host.IsRunner(j.PoolID, gh.RunnerID) {
+			return r.Runtime.Store.Job.MarkForeign(ctx, j.ID)
 		}
 
 		return r.Runtime.Store.Job.BindRunnerInstance(ctx, j.ID, instID)
@@ -198,8 +210,13 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 }
 
 // waitOrGiveUp leaves the job for the next sweep until its host has
-// been gone for orphanGiveUp, then fails it with reason.
+// been gone for orphanGiveUp, then fails it with reason. A job on a
+// foreign runner is only listed after a longer wait and fails at once.
 func (r *Reaper) waitOrGiveUp(ctx context.Context, j *jobmodel.Job, reason string, now time.Time) error {
+	if j.ForeignRunner {
+		return r.failOrphan(ctx, j, reason, now)
+	}
+
 	hostID := cmp.Or(j.RunnerInstanceID, j.InstanceID)
 	host, err := r.Runtime.Store.Instance.Get(ctx, hostID)
 	if err != nil {

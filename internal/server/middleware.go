@@ -68,6 +68,11 @@ func requireAuth(rt *env.Runtime) fiber.Handler {
 			return response.Unauthorized(c, "session revoked")
 		}
 
+		// Turning a sign-in method off ends the sessions it issued.
+		if !methodEnabled(rt, claims.Method) {
+			return response.Unauthorized(c, "session revoked")
+		}
+
 		// The allowlist can change while a session is live. Groups are
 		// only known at sign-in, so they are not checked here.
 		if rt.OIDC != nil {
@@ -81,6 +86,17 @@ func requireAuth(rt *env.Runtime) fiber.Handler {
 		c.Locals(authdomain.UserLocalKey, u)
 
 		return c.Next()
+	}
+}
+
+func methodEnabled(rt *env.Runtime, method string) bool {
+	switch method {
+	case authenticator.MethodLocal:
+		return rt.Config.Auth.Local.Enabled
+	case authenticator.MethodOIDC:
+		return rt.OIDC != nil
+	default:
+		return false
 	}
 }
 

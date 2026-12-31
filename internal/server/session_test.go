@@ -29,7 +29,7 @@ func sessionServer(t *testing.T, prov *pacoidc.Provider) (*Server, *env.Runtime)
 	rt := runtimeutil.NewRuntime(t, &env.Config{
 		GitHub: env.GitHubConfig{Disabled: true},
 		AWS:    env.AWSConfig{Disabled: true},
-		Auth:   env.AuthConfig{JWTSecret: sessionSecret},
+		Auth:   env.AuthConfig{JWTSecret: sessionSecret, Local: env.AuthLocalConfig{Enabled: prov == nil}},
 	})
 	rt.Log = slog.New(slog.DiscardHandler)
 	rt.OIDC = prov
@@ -65,7 +65,13 @@ func (s *Server) requestJSON(t *testing.T, method, path, body string, cookies ..
 
 func mintSession(t *testing.T, id, email string, version int) *http.Cookie {
 	t.Helper()
-	tok, err := authenticator.CreateToken(sessionSecret, id, email, version, time.Hour)
+
+	return mintSessionBy(t, authenticator.MethodLocal, id, email, version)
+}
+
+func mintSessionBy(t *testing.T, method, id, email string, version int) *http.Cookie {
+	t.Helper()
+	tok, err := authenticator.CreateToken(sessionSecret, method, id, email, version, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +137,8 @@ func TestLogout_StoreErrorIsReported(t *testing.T) {
 		t.Fatalf("want 500, got %d", resp.StatusCode)
 	}
 
-	if cleared := responseCookie(resp, authdomain.SessionCookie); cleared == nil || cleared.Value != "" {
-		t.Error("the browser cookie must be cleared anyway")
+	if cleared := responseCookie(resp, authdomain.SessionCookie); cleared != nil {
+		t.Error("without the cookie another try could not end the sessions")
 	}
 }
 
@@ -156,7 +162,7 @@ func TestSession_AllowlistRemovalEndsIt(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if got := srv.request(t, "GET", "/api/projects", mintSession(t, "u1", "a@example.com", 0)).StatusCode; got != tc.want {
+			if got := srv.request(t, "GET", "/api/projects", mintSessionBy(t, authenticator.MethodOIDC, "u1", "a@example.com", 0)).StatusCode; got != tc.want {
 				t.Errorf("want %d, got %d", tc.want, got)
 			}
 		})
@@ -195,5 +201,31 @@ func TestOIDCSignIn_AfterEmailChange(t *testing.T) {
 
 	if got := srv.request(t, "GET", "/api/projects", ck).StatusCode; got != 200 {
 		t.Fatalf("session after sign-in: want 200, got %d", got)
+	}
+}
+
+func TestSession_EndsWithItsSignInMethod(t *testing.T) {
+	idp := oidcutil.NewIDP(t)
+	for name, tc := range map[string]struct {
+		prov   *pacoidc.Provider
+		method string
+		want   int
+	}{
+		"local":          {nil, authenticator.MethodLocal, 200},
+		"local, now SSO": {idp.Provider(t, pacoidc.Config{}), authenticator.MethodLocal, 401},
+		"SSO":            {idp.Provider(t, pacoidc.Config{}), authenticator.MethodOIDC, 200},
+		"SSO, now local": {nil, authenticator.MethodOIDC, 401},
+		"older token":    {nil, "", 401},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, rt := sessionServer(t, tc.prov)
+			if err := rt.Store.User.Put(t.Context(), &usermodel.User{ID: "u1", Email: "a@example.com"}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := srv.request(t, "GET", "/api/projects", mintSessionBy(t, tc.method, "u1", "a@example.com", 0)).StatusCode; got != tc.want {
+				t.Errorf("want %d, got %d", tc.want, got)
+			}
+		})
 	}
 }

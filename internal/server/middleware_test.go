@@ -88,7 +88,7 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 	rt := runtimeutil.NewRuntime(t, &env.Config{
 		GitHub: env.GitHubConfig{Disabled: true},
 		AWS:    env.AWSConfig{Disabled: true},
-		Auth:   env.AuthConfig{JWTSecret: secret},
+		Auth:   env.AuthConfig{JWTSecret: secret, Local: env.AuthLocalConfig{Enabled: true}},
 	})
 	ctx := t.Context()
 	for _, u := range []*usermodel.User{
@@ -110,7 +110,7 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 		return c.SendString(u.Email)
 	})
 	mint := func(id, email string) string {
-		tok, err := authenticator.CreateToken(secret, id, email, 0, time.Hour)
+		tok, err := authenticator.CreateToken(secret, authenticator.MethodLocal, id, email, 0, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestRequireAuth_SessionPaths(t *testing.T) {
 	}
 
 	// Expired token.
-	expired, _ := authenticator.CreateToken(secret, "u-ok", "ok@example.com", 0, -time.Minute)
+	expired, _ := authenticator.CreateToken(secret, authenticator.MethodLocal, "u-ok", "ok@example.com", 0, -time.Minute)
 	req = httptest.NewRequest("GET", "/x", nil)
 	req.AddCookie(&http.Cookie{Name: authdomain.SessionCookie, Value: expired})
 	if resp, _ = app.Test(req); resp.StatusCode != 401 {

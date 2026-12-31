@@ -47,3 +47,10 @@ type Instance struct {
 	// timeout. Zero when the runner never registered.
 	GHRunnerID int64 `json:"gh_runner_id,omitzero"`
 }
+
+// IsRunner reports whether the runner GitHub names for a job of the
+// pool is this instance. The name alone proves nothing, anybody who can
+// register a runner picks it. A nil instance is never the runner.
+func (i *Instance) IsRunner(poolID string, ghRunnerID int64) bool {
+	return i != nil && i.PoolID == poolID && (i.GHRunnerID == 0 || i.GHRunnerID == ghRunnerID)
+}

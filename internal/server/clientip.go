@@ -88,3 +88,13 @@ func parsePrefixes(entries []string) []netip.Prefix {
 
 	return out
 }
+
+// clientKey is the rate limit key of a request.
+func clientKey(c *fiber.Ctx) string {
+	addr, ok := parseHop(c.IP())
+	if !ok {
+		return c.IP()
+	}
+
+	return clientNetwork(addr).String()
+}

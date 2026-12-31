@@ -55,8 +55,9 @@ func registerRoutes(app *fiber.App, rt *env.Runtime) {
 	// it slow, this caps the absolute throughput.
 	ah := &auth.Handler{Runtime: rt}
 	loginLimiter := limiter.New(limiter.Config{
-		Max:        10,
-		Expiration: time.Minute,
+		Max:          10,
+		Expiration:   time.Minute,
+		KeyGenerator: clientKey,
 	})
 	api.Post("/auth/login", loginLimiter, ah.Login)
 	api.Post("/auth/logout", ah.Logout)
@@ -68,8 +69,9 @@ func registerRoutes(app *fiber.App, rt *env.Runtime) {
 	// and is cheap insurance for a public endpoint.
 	if rt.OIDC != nil {
 		callbackLimiter := limiter.New(limiter.Config{
-			Max:        30,
-			Expiration: time.Minute,
+			Max:          30,
+			Expiration:   time.Minute,
+			KeyGenerator: clientKey,
 		})
 		api.Get("/auth/oidc/start", ah.OIDCStart)
 		api.Get("/auth/oidc/callback", callbackLimiter, ah.OIDCCallback)

@@ -347,13 +347,9 @@ func (h *Handler) applyProject(c *fiber.Ctx, bp *project, result *importResult) 
 		result.Projects.Updated++
 	}
 
-	auditing.PutCtx(c, h.Runtime.Store.Audit, action, "project", pmodel.ID, audit.Detail(map[string]any{
-		"name":     pmodel.Name,
-		"scope":    pmodel.Scope,
-		"org_name": pmodel.OrgName,
-		"disabled": pmodel.Disabled,
-		"source":   importSource,
-	}))
+	detail := projectdomain.AuditDetail(existing, pmodel)
+	detail["source"] = importSource
+	auditing.PutCtx(c, h.Runtime.Store.Audit, action, "project", pmodel.ID, audit.Detail(detail))
 
 	for j := range bp.Pools {
 		ip := &bp.Pools[j]

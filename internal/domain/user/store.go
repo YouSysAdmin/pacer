@@ -163,19 +163,22 @@ func (s *Store) SetPassword(ctx context.Context, id, hash string) (bool, error) 
 }
 
 // LinkOIDC hands an enabled account over to an IdP identity. The local
-// password goes away, so removal at the IdP removes all access. False
-// means the user was disabled or deleted meanwhile.
+// password and the open sessions go away, so removal at the IdP removes
+// all access. False means the user was disabled or deleted meanwhile.
 func (s *Store) LinkOIDC(ctx context.Context, id, issuer, sub string) (bool, error) {
 	return s.execOne(ctx, `
-        UPDATE users SET oidc_issuer = ?, oidc_subject = ?, password_hash = NULL
+        UPDATE users SET oidc_issuer = ?, oidc_subject = ?, password_hash = NULL,
+               refresh_version = refresh_version + 1
         WHERE id = ? AND disabled = 0`, issuer, sub, id)
 }
 
 // SettleOIDCLinks completes links made by older versions: it names the
-// issuer where none is stored and drops the local passwords.
+// issuer where none is stored, drops the local passwords and ends the
+// sessions of the users who had one.
 func (s *Store) SettleOIDCLinks(ctx context.Context, issuer string) error {
 	_, err := s.db.ExecContext(ctx, `
-        UPDATE users SET oidc_issuer = COALESCE(oidc_issuer, ?), password_hash = NULL
+        UPDATE users SET oidc_issuer = COALESCE(oidc_issuer, ?), password_hash = NULL,
+               refresh_version = refresh_version + (password_hash IS NOT NULL)
         WHERE oidc_subject IS NOT NULL`, issuer)
 
 	return err

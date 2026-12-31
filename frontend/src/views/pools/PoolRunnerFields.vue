@@ -70,7 +70,7 @@ const { form, hintFor, clearError } = usePoolDraft()
 
   <FormField
     label="Extra user-data"
-    hint="Runs after the runner exits. A host still up 15 minutes later is terminated."
+    hint="Runs after the runner exits. A host still up 15 minutes later is terminated. Every job in this pool can read this script, so keep secrets out of it."
     :error="hintFor('user_data_extra')"
   >
     <textarea

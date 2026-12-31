@@ -150,7 +150,7 @@ type ServerConfig struct {
 	// to your load-balancer / reverse-proxy CIDRs when terminating TLS
 	// upstream so the rate limiter, audit log, and slog access log all
 	// see the real client IP. List every proxy on the way and nothing
-	// else: the client is the last address not on this list. Examples: ["127.0.0.1", "10.0.0.0/8",
+	// else: the client is the last address not on this list. Examples: ["127.0.0.1", "10.0.10.0/24",
 	// "::1"].
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }

@@ -95,11 +95,7 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 		return response.Internal(c, err)
 	}
 
-	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionProjectCreated, "project", p.ID, audit.Detail(map[string]any{
-		"name":     p.Name,
-		"scope":    p.Scope,
-		"org_name": p.OrgName,
-	}))
+	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionProjectCreated, "project", p.ID, audit.Detail(AuditDetail(nil, p)))
 
 	return response.Created(c, p)
 }
@@ -160,14 +156,28 @@ func (h *Handler) Update(c *fiber.Ctx) error {
 		rematerialized = h.rematerializePools(c.UserContext(), p)
 	}
 
-	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionProjectUpdated, "project", p.ID, audit.Detail(map[string]any{
-		"scope":                p.Scope,
-		"org_name":             p.OrgName,
-		"tags_changed":         tagsChanged,
-		"pools_rematerialized": rematerialized,
-	}))
+	detail := AuditDetail(existing, p)
+	detail["pools_rematerialized"] = rematerialized
+	auditing.PutCtx(c, h.Runtime.Store.Audit, audit.ActionProjectUpdated, "project", p.ID, audit.Detail(detail))
 
 	return response.Success(c, p)
+}
+
+// AuditDetail describes a saved project. before is nil for a new one.
+func AuditDetail(before, after *projectmodel.Project) map[string]any {
+	d := map[string]any{
+		"name":                   after.Name,
+		"scope":                  after.Scope,
+		"org_name":               after.OrgName,
+		"runner_group_id":        after.RunnerGroupID,
+		"max_concurrent_runners": after.MaxConcurrentRunners,
+		"disabled":               after.Disabled,
+	}
+	if before != nil {
+		d["changed"] = auditing.ChangedFields(before, after, "org_github_id")
+	}
+
+	return d
 }
 
 // ScopeChangeBlocked says why the project cannot take another scope or

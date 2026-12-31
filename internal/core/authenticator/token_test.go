@@ -15,7 +15,7 @@ import (
 const secret = "0123456789abcdef0123456789abcdef"
 
 func TestToken_RoundTrip(t *testing.T) {
-	raw, err := CreateToken(secret, "u1", "a@example.com", 0, time.Hour)
+	raw, err := CreateToken(secret, MethodLocal, "u1", "a@example.com", 0, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestToken_Rejections(t *testing.T) {
 		return jwt.MapClaims{"user_id": "u1", "email": "a@x", "iss": jwtIssuer, "aud": jwtAudience,
 			"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix()}
 	}
-	good, _ := CreateToken(secret, "u1", "a@x", 0, time.Hour)
+	good, _ := CreateToken(secret, MethodLocal, "u1", "a@x", 0, time.Hour)
 	cases := map[string]string{
 		"empty":         "",
 		"garbage":       "not.a.jwt",
@@ -78,7 +78,7 @@ func TestToken_Rejections(t *testing.T) {
 		t.Error("empty secret must be rejected")
 	}
 
-	if _, err := CreateToken("", "u", "e", 0, time.Hour); err == nil {
+	if _, err := CreateToken("", MethodLocal, "u", "e", 0, time.Hour); err == nil {
 		t.Error("CreateToken with empty secret must fail")
 	}
 }
@@ -93,7 +93,7 @@ func TestToken_AlgNoneRejected(t *testing.T) {
 
 func TestToken_RefreshVersion(t *testing.T) {
 	const secret = "0123456789abcdef0123456789abcdef"
-	raw, err := CreateToken(secret, "u1", "a@example.com", 7, time.Hour)
+	raw, err := CreateToken(secret, MethodLocal, "u1", "a@example.com", 7, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
