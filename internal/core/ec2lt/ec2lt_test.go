@@ -45,6 +45,10 @@ func TestRenderUserData(t *testing.T) {
 		"BOOTSTRAP_API_TOKEN='deadbeef'",
 		"/api/runner/bootstrap",
 		"Authorization: Bearer $BOOTSTRAP_API_TOKEN",
+		"/latest/dynamic/instance-identity/document | base64 | tr -d '\\n'",
+		"/latest/dynamic/instance-identity/signature | tr -d '\\n'",
+		`\"identity_document\":\"$IDENTITY_DOC\"`,
+		`\"identity_signature\":\"$IDENTITY_SIG\"`,
 		"/api/runner/register",
 		"echo tail",
 	} {

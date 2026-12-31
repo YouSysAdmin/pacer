@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 
+	"github.com/yousysadmin/pacer/internal/core/ec2identity"
 	"github.com/yousysadmin/pacer/internal/core/ghapp"
 	"github.com/yousysadmin/pacer/internal/core/ghrunner"
 	"github.com/yousysadmin/pacer/internal/core/health"
@@ -45,11 +46,12 @@ type Runtime struct {
 	EC2           *ec2.Client
 	IAM           *iam.Client // nil when aws.disabled is true. Used by ec2lt to validate instance profiles at pool save
 	GHApp         *ghapp.Client
-	Pricing       *pricing.Fetcher   // nil when aws.disabled is true
-	RunnerVersion *ghrunner.Resolver // nil when github.disabled is true (no spawns)
-	OIDC          *pacoidc.Provider  // nil when auth.oidc.enabled is false
-	Health        *health.Health     // background-worker health bus, surfaced via /api/health
-	Reaper        Reconciler         // nil when github.disabled is true (no reaper running)
+	Identity      *ec2identity.Verifier // nil when github.disabled is true (no runner endpoints)
+	Pricing       *pricing.Fetcher      // nil when aws.disabled is true
+	RunnerVersion *ghrunner.Resolver    // nil when github.disabled is true (no spawns)
+	OIDC          *pacoidc.Provider     // nil when auth.oidc.enabled is false
+	Health        *health.Health        // background-worker health bus, surfaced via /api/health
+	Reaper        Reconciler            // nil when github.disabled is true (no reaper running)
 
 	// BootstrapAPIToken is the secret the in-instance bootstrap script
 	// presents as `Authorization: Bearer <token>` when calling

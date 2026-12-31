@@ -140,10 +140,15 @@ INSTANCE_TYPE=$(curl -fs -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.2
 AZ=$(curl -fs -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
 echo "instance_id=$INSTANCE_ID type=$INSTANCE_TYPE az=$AZ"
 
+# Proves to pacer which instance is calling. The signature covers the
+# exact document bytes, hence base64 straight from the pipe.
+IDENTITY_DOC=$(curl -fs --retry 5 -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/dynamic/instance-identity/document | base64 | tr -d '\n')
+IDENTITY_SIG=$(curl -fs --retry 5 -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/dynamic/instance-identity/signature | tr -d '\n')
+
 # ---------------------------------------------------------------- bootstrap
 # Fetch the per-job HMAC callback token from pacer. The bootstrap API
 # token (operator-managed, rotatable via Settings UI) authenticates
-# the request. Pacer matches our instance_id against jobs.instance_id
+# the request, the identity document proves our instance_id. Pacer matches our instance_id against jobs.instance_id
 # (status=claimed, claimed_at within TTL, bootstrap_token still present)
 # and returns the per-job token. Single-use server-side: a second call
 # returns 410.
@@ -154,7 +159,7 @@ echo "instance_id=$INSTANCE_ID type=$INSTANCE_TYPE az=$AZ"
 STAGE="bootstrap"
 echo "POST /api/runner/bootstrap"
 RESP=$(api_post /api/runner/bootstrap \
-    "{\"instance_id\":\"$INSTANCE_ID\",\"instance_type\":\"$INSTANCE_TYPE\",\"az\":\"$AZ\"}" \
+    "{\"instance_id\":\"$INSTANCE_ID\",\"instance_type\":\"$INSTANCE_TYPE\",\"az\":\"$AZ\",\"identity_document\":\"$IDENTITY_DOC\",\"identity_signature\":\"$IDENTITY_SIG\"}" \
     -H "Authorization: Bearer $BOOTSTRAP_API_TOKEN")
 
 CALLBACK_TOKEN=$(echo "$RESP" | jq -r .callback_token)

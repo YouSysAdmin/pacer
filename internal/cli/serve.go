@@ -20,6 +20,7 @@ import (
 	"github.com/yousysadmin/pacer/internal/core/authenticator"
 	"github.com/yousysadmin/pacer/internal/core/awscfg"
 	"github.com/yousysadmin/pacer/internal/core/awspreflight"
+	"github.com/yousysadmin/pacer/internal/core/ec2identity"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	"github.com/yousysadmin/pacer/internal/core/ghapp"
 	"github.com/yousysadmin/pacer/internal/core/ghrunner"
@@ -113,11 +114,17 @@ func runServe(cmd *cobra.Command, args []string) error {
 	var (
 		ghClient  *ghapp.Client
 		runnerRes *ghrunner.Resolver
+		identity  *ec2identity.Verifier
 	)
 	if !cfg.GitHub.Disabled {
 		ghClient, err = ghapp.New(cfg.GitHub.AppID, cfg.GitHub.PrivateKeyPath)
 		if err != nil {
 			return fmt.Errorf("github app: %w", err)
+		}
+
+		identity, err = ec2identity.New(cfg.AWS.Region)
+		if err != nil {
+			return fmt.Errorf("aws.region: %w", err)
 		}
 
 		// Cache the latest actions/runner version up front so the
@@ -166,6 +173,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		EC2:           ec2Client,
 		IAM:           iamClient,
 		GHApp:         ghClient,
+		Identity:      identity,
 		Pricing:       priceFetcher,
 		RunnerVersion: runnerRes,
 		OIDC:          oidcProvider,

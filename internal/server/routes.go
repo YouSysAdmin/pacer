@@ -85,12 +85,14 @@ func registerRoutes(app *fiber.App, rt *env.Runtime) {
 	// mint JIT configs).
 	if rt.GHApp != nil {
 		rnH := &runner.Handler{
-			Runtime: rt,
-			GHApp:   rt.GHApp,
-			HMACKey: []byte(rt.Config.GitHub.CallbackHMACSecret),
+			Runtime:  rt,
+			GHApp:    rt.GHApp,
+			HMACKey:  []byte(rt.Config.GitHub.CallbackHMACSecret),
+			Identity: rt.Identity,
 		}
 		// /runner/bootstrap is authenticated by the global bootstrap
-		// API token (Authorization: Bearer ...) rather than per-job
+		// API token (Authorization: Bearer ...) plus the AWS-signed
+		// instance identity document rather than per-job
 		// HMAC, since the in-instance script doesn't yet have its
 		// per-job callback token at this point - that's what
 		// bootstrap returns.

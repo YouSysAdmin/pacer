@@ -45,10 +45,16 @@ type JITMinter interface {
 // Compile-time proof the real client still fits.
 var _ JITMinter = (*ghapp.Client)(nil)
 
+// IdentityVerifier proves which EC2 instance a caller runs on.
+type IdentityVerifier interface {
+	Verify(document, signature, instanceID string) error
+}
+
 type Handler struct {
-	Runtime *env.Runtime
-	GHApp   JITMinter
-	HMACKey []byte
+	Runtime  *env.Runtime
+	GHApp    JITMinter
+	HMACKey  []byte
+	Identity IdentityVerifier
 }
 
 // bootstrapTTL caps how long after StampSpawn the runner can call
@@ -63,14 +69,20 @@ const bootstrapTTL = 15 * time.Minute
 // from IMDS. Pacer matches it against jobs.instance_id (status=claimed,
 // claimed_at within TTL, bootstrap_token still set).
 //
+// identity_document and identity_signature are the base64 instance
+// identity document and its RSA signature from IMDS. Not marked as
+// required so user-data that predates them gets a useful message.
+//
 // instance_type and az are informational - we record them on the
 // instance row at register time (with the same data via the
 // /api/runner/register input), so accepting them here is for parity
 // only.
 type bootstrapInput struct {
-	InstanceID   string `json:"instance_id"   validate:"required,min=1,max=32"`
-	InstanceType string `json:"instance_type" validate:"omitempty,max=64"`
-	AZ           string `json:"az"            validate:"omitempty,max=32"`
+	InstanceID        string `json:"instance_id"        validate:"required,min=1,max=32"`
+	InstanceType      string `json:"instance_type"      validate:"omitempty,max=64"`
+	AZ                string `json:"az"                 validate:"omitempty,max=32"`
+	IdentityDocument  string `json:"identity_document"  validate:"omitempty,max=8192"`
+	IdentitySignature string `json:"identity_signature" validate:"omitempty,max=1024"`
 }
 
 // registerInput is the runner self-registration body.
@@ -138,6 +150,9 @@ const (
 // Defense in depth:
 //   - Bearer token verified constant-time against Runtime.BootstrapAPIToken.
 //     Blocks all external attackers without the token.
+//   - The instance identity document must be signed by AWS and name
+//     instance_id. Every job can read the bearer token from its own
+//     user-data, so the token alone does not say who is calling.
 //   - jobs.instance_id must match a row in status=claimed, or one
 //     GitHub ran elsewhere while another job still needs a runner.
 //   - claimed_at must be within bootstrapTTL of now (15 min).
@@ -148,6 +163,8 @@ const (
 // Failure modes -> HTTP status:
 //   - Missing / wrong bearer  -> 401
 //   - Body validation failure -> 400
+//   - No identity document    -> 400
+//   - Wrong identity document -> 401
 //   - No matching job row     -> 410 (already consumed, stale, or
 //     never existed - runner has no
 //     viable recovery, just shut down)
@@ -161,6 +178,20 @@ func (h *Handler) Bootstrap(c *fiber.Ctx) error {
 		fes := validation.Humanize(err)
 
 		return response.BadRequestFields(c, validation.Summary(fes), fes)
+	}
+
+	if in.IdentityDocument == "" || in.IdentitySignature == "" {
+		slog.Warn("runner.bootstrap: no identity document, the launch template is outdated. Rotate the bootstrap token to update every pool",
+			"instance_id", in.InstanceID, "client_ip", c.IP())
+
+		return response.BadRequest(c, "instance identity document required, the launch template of this pool is outdated")
+	}
+
+	if err := h.Identity.Verify(in.IdentityDocument, in.IdentitySignature, in.InstanceID); err != nil {
+		slog.Warn("runner.bootstrap: identity check failed",
+			"instance_id", in.InstanceID, "client_ip", c.IP(), "err", err)
+
+		return response.Unauthorized(c, "instance identity check failed")
 	}
 
 	token, jobID, err := h.Runtime.Store.Job.ConsumeBootstrap(c.UserContext(), in.InstanceID, bootstrapTTL, time.Now().UTC())

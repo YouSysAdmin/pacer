@@ -15,6 +15,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"github.com/yousysadmin/pacer/internal/core/ec2identity"
 	"github.com/yousysadmin/pacer/internal/core/env"
 	instancemodel "github.com/yousysadmin/pacer/internal/models/instance"
 	jobmodel "github.com/yousysadmin/pacer/internal/models/job"
@@ -41,7 +42,7 @@ func displacedHarness(t *testing.T, onMint func(rt *env.Runtime)) (*harness, map
 	rt := runtimeutil.NewRuntime(t, &env.Config{})
 	rt.BootstrapAPIToken.Store("boot")
 	seedProjectAndPool(t, rt)
-	h := &Handler{Runtime: rt, HMACKey: hmacKey, GHApp: hookMinter{onMint: func() {
+	h := &Handler{Runtime: rt, HMACKey: hmacKey, Identity: ec2identity.NewWithKey(&identityKey().PublicKey), GHApp: hookMinter{onMint: func() {
 		if onMint != nil {
 			onMint(rt)
 		}
@@ -69,7 +70,16 @@ func displacedHarness(t *testing.T, onMint func(rt *env.Runtime)) (*harness, map
 
 func (h *harness) bootstrap(t *testing.T, instanceID string) *http.Response {
 	t.Helper()
-	b, _ := json.Marshal(map[string]any{"instance_id": instanceID})
+	doc, sig := signIdentity(t, instanceID)
+
+	return h.bootstrapWith(t, map[string]any{
+		"instance_id": instanceID, "identity_document": doc, "identity_signature": sig,
+	})
+}
+
+func (h *harness) bootstrapWith(t *testing.T, body map[string]any) *http.Response {
+	t.Helper()
+	b, _ := json.Marshal(body)
 	req := httptest.NewRequest("POST", "/api/runner/bootstrap", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer boot")
