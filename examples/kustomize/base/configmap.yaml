@@ -11,9 +11,9 @@ data:
   # Placeholder. Overlay with a strategic-merge patch (see
   # overlays/example/configmap-patch.yaml) to set:
   #   - server.public_url
-  #   - server.trusted_proxies (ingress controller addresses;
-  #     required when an Ingress fronts the pod, otherwise every
-  #     request looks like it came from the ingress pod's IP)
+  #   - server.trusted_proxies (only the addresses the ingress
+  #     controller connects from, otherwise every request looks like
+  #     it came from the ingress pod's IP)
   #   - aws.region
   #   - github.app_id
   #   - auth.local.email

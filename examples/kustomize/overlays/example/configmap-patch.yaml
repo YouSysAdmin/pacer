@@ -14,20 +14,15 @@ data:
       # Must match the Ingress host below + the GitHub App's
       # Webhook URL setting.
       public_url: https://pacer.example.com
-      # The Ingress controller is the only peer that ever reaches
-      # this pod, so honor X-Forwarded-For when (and only when) the
-      # request comes through it. Without this list the rate
-      # limiter, audit log, and access log would attribute every
-      # request to the ingress pod's IP. Replace with your cluster's
-      # actual pod / service CIDRs - 10.0.0.0/8 covers the default
-      # ranges on most managed clusters (EKS, GKE, kubeadm), but
-      # check yours: `kubectl cluster-info dump | grep -i cidr`.
-      # Clients inside these ranges can forge their address, so narrow
-      # the list to the ingress controller where you can.
+      # The addresses the ingress controller connects from. Pacer
+      # takes the client IP from X-Forwarded-For only for these peers.
+      # Replace the placeholder with the pod CIDR of your cluster
+      # (`kubectl cluster-info dump | grep -i cidr`), or with a
+      # narrower range when the controller has one. Listing the pod
+      # CIDR is safe only while the base NetworkPolicy is enforced.
+      # Any other pod could forge its address otherwise.
       trusted_proxies:
-        - 10.0.0.0/8
-        - 172.16.0.0/12
-        - 192.168.0.0/16
+        - 10.42.0.0/16
       tls:
         mode: none
     aws:

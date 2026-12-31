@@ -11,6 +11,8 @@ kind: Kustomization
 #   - IRSA role-arn annotation patch on the ServiceAccount
 #   - ConfigMap patch supplying real values for pacer.yaml
 #   - pacer-env + pacer-ghapp Secrets (or external-secrets refs)
+#   - NetworkPolicy patch when the ingress controller is not in the
+#     ingress-nginx namespace
 #   - Ingress / HTTPRoute / LoadBalancer Service for north-south traffic
 
 resources:
@@ -20,6 +22,7 @@ resources:
   - pvc.yaml
   - service.yaml
   - deployment.yaml
+  - networkpolicy.yaml
 
 # Decorative labels propagated to every resource but kept OUT of
 # selectors (selectors are immutable on Deployment + Service, so

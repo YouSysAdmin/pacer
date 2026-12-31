@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: LicenseRef-DSL-1.0
+# Deferred Source License (DSL)
+# Pacer, Copyright (c) 2026 YouSysAdmin
+
+# Only the ingress controller may reach the pod. This is what makes the
+# pod network safe to list in server.trusted_proxies. It needs a network
+# plugin that enforces policies.
+#
+# Change the namespace in the overlay when the controller lives in
+# another one. A controller outside the cluster, such as an ALB with IP
+# targets, needs an ipBlock with the load balancer subnets instead.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pacer
+  namespace: pacer
+spec:
+  podSelector:
+    matchLabels:
+      app: pacer
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 3000

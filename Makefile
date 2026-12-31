@@ -1,6 +1,7 @@
 .PHONY: all build build-linux-amd64 build-docker frontend run dev test test-go test-frontend lint release clean help
 
-VERSION       := $(shell git describe --tags --always --dirty 2>/dev/null || echo devel)
+# Tag names may hold shell syntax, and VERSION ends up in recipes.
+VERSION       := $(shell { git describe --tags --always --dirty 2>/dev/null || echo devel; } | tr -cd 'A-Za-z0-9._+-')
 LDFLAGS       := -ldflags "-X github.com/yousysadmin/pacer/pkg.Version=$(VERSION)"
 BIN           := bin/pacer
 BIN_LINUX_X64 := bin/pacer-linux-amd64

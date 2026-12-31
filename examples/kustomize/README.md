@@ -6,7 +6,7 @@ needed).
 
 ```
 base/                  reusable resources (Namespace, SA, ConfigMap,
-                       PVC, Deployment, Service)
+                       PVC, Deployment, Service, NetworkPolicy)
 overlays/example/      one wired-up overlay - bring your own image
                        tag, FQDN, IRSA role ARN, and secret material
 ```
@@ -30,10 +30,15 @@ overlays/example/      one wired-up overlay - bring your own image
 - **`server.trusted_proxies` is required behind an Ingress.** The
   ingress controller terminates the TCP connection, so without the
   trusted-proxy list every request looks like it came from the same
-  IP. The example overlay sets the standard private CIDRs
-  (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) - check your
-  cluster's pod CIDR (`kubectl cluster-info dump | grep -i cidr`)
-  and tighten as appropriate.
+  IP. The example overlay carries a placeholder (`10.42.0.0/16`):
+  replace it with your cluster's pod CIDR
+  (`kubectl cluster-info dump | grep -i cidr`) or, better, with the
+  controller's own range.
+- **The base `NetworkPolicy` admits only the ingress controller.** It
+  expects the controller in the `ingress-nginx` namespace - patch it if
+  yours lives elsewhere, or nothing reaches the pod. Your network plugin
+  must enforce policies. Without that, any pod in a trusted range can
+  forge its client IP.
 - **`fsGroup: 65532`** is load-bearing. The distroless image runs as
   UID 65532, but a fresh PVC mount is owned by root unless `fsGroup`
   re-owns it.
@@ -48,6 +53,7 @@ overlays/example/      one wired-up overlay - bring your own image
 | `pvc.yaml`            | `pacer-data`, ReadWriteOnce, 1Gi. Bump via overlay if your retention is heavier.                       |
 | `service.yaml`        | ClusterIP `pacer:80 -> http`.                                                                          |
 | `deployment.yaml`     | `replicas: 1`, `strategy: Recreate`, `runAsNonRoot`, `fsGroup: 65532`, `readOnlyRootFilesystem: true`. |
+| `networkpolicy.yaml`  | Port 3000 only from the `ingress-nginx` namespace. Patch the namespace via overlay.                    |
 | `kustomization.yaml`  | Aggregates the above with common labels.                                                               |
 
 The base does **not** include Secrets or an Ingress - those are
@@ -64,7 +70,7 @@ cd examples/kustomize/overlays/example
 #    (or replace these with external-secrets / sealed-secrets /
 #    SOPS in production).
 # 3. Edit configmap-patch.yaml - set server.public_url, github.app_id,
-#    and tighten server.trusted_proxies to your cluster's pod CIDR.
+#    and set server.trusted_proxies to your cluster's pod CIDR.
 # 4. Edit ingress.yaml - set the host + cert-manager issuer.
 
 kubectl apply -k .
@@ -96,9 +102,9 @@ you set in `secret-env.yaml`.
 
 - Replace the inline Secrets with external-secrets / sealed-secrets /
   SOPS so cluster manifests stop being a credential store.
-- Wire a `NetworkPolicy` allowing egress to `api.github.com:443`,
-  AWS service endpoints in your region, and ingress only from the
-  Ingress controller's namespace.
+- Extend the base `NetworkPolicy` with egress rules: DNS,
+  `api.github.com:443`, your IdP and the AWS service endpoints in your
+  region.
 - Pin the image to an immutable digest (`@sha256:...`) rather than
   the floating tag in the example.
 - Snapshot the PVC on a schedule - SQLite serializes WAL writes, so
