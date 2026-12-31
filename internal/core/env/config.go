@@ -19,6 +19,9 @@ import (
 	"github.com/yousysadmin/pacer/internal/core/tlsutils"
 )
 
+// placeholderPrefix marks the secrets in examples/ that must be replaced.
+const placeholderPrefix = "REPLACE_WITH_"
+
 type Config struct {
 	Server    ServerConfig    `mapstructure:"server"`
 	AWS       AWSConfig       `mapstructure:"aws"`
@@ -181,7 +184,9 @@ type DatabaseConfig struct {
 // returns the resolved Config. A missing file is not an error when
 // env vars supply the required values.
 func Load(path string) (*Config, error) {
-	v := viper.New()
+	// BindStruct makes Unmarshal read PACER_* for every Config key.
+	// Without it, a key with no default and no YAML entry is ignored.
+	v := viper.NewWithOptions(viper.ExperimentalBindStruct())
 	if path != "" {
 		v.SetConfigFile(path)
 	} else {
@@ -244,6 +249,18 @@ func (c *Config) Validate() error {
 
 		if c.GitHub.CallbackHMACSecret == "" {
 			return fmt.Errorf("github.callback_hmac_secret required (signs runner self-registration tokens)")
+		}
+	}
+
+	// The manifests under examples/ ship these publicly known values.
+	for key, val := range map[string]string{
+		"auth.jwt_secret":             c.Auth.JWTSecret,
+		"auth.oidc.client_secret":     c.Auth.OIDC.ClientSecret,
+		"github.webhook_secret":       c.GitHub.WebhookSecret,
+		"github.callback_hmac_secret": c.GitHub.CallbackHMACSecret,
+	} {
+		if strings.HasPrefix(val, placeholderPrefix) {
+			return fmt.Errorf("%s still holds the example placeholder, set a real value", key)
 		}
 	}
 

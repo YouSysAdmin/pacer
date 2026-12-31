@@ -5,6 +5,11 @@
 package env
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -107,5 +112,159 @@ func TestValidate_OIDCDisablesLocal(t *testing.T) {
 
 	if c.Auth.Local.Enabled {
 		t.Error("local auth should be auto-disabled when OIDC is enabled")
+	}
+}
+
+// configKeys returns the dotted key and type of every Config leaf.
+func configKeys(t reflect.Type, prefix string) map[string]reflect.Type {
+	out := map[string]reflect.Type{}
+	for f := range t.Fields() {
+		key := prefix + f.Tag.Get("mapstructure")
+		if f.Type.Kind() == reflect.Struct {
+			maps.Copy(out, configKeys(f.Type, key+"."))
+			continue
+		}
+
+		out[key] = f.Type
+	}
+
+	return out
+}
+
+func TestLoad_EveryKeyReadsEnvWithoutYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pacer.yaml")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	keys := configKeys(reflect.TypeFor[Config](), "")
+	for key, typ := range keys {
+		val := "a,b"
+		switch typ.Kind() {
+		case reflect.Bool, reflect.Pointer:
+			val = "true"
+		case reflect.Int, reflect.Int64:
+			val = "42"
+		}
+
+		t.Setenv("PACER_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_")), val)
+	}
+
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for key := range keys {
+		v := reflect.ValueOf(*c)
+		for part := range strings.SplitSeq(key, ".") {
+			v = v.FieldByIndex(fieldByTag(t, v.Type(), part))
+		}
+
+		var ok bool
+		switch v.Kind() {
+		case reflect.Bool:
+			ok = v.Bool()
+		case reflect.Pointer:
+			ok = !v.IsNil() && v.Elem().Bool()
+		case reflect.Int, reflect.Int64:
+			ok = v.Int() == 42
+		case reflect.Slice:
+			ok = v.Len() == 2 && v.Index(0).String() == "a" && v.Index(1).String() == "b"
+		default:
+			ok = v.String() == "a,b"
+		}
+
+		if !ok {
+			t.Errorf("%s: env value not applied, got %v", key, v)
+		}
+	}
+}
+
+func fieldByTag(t *testing.T, typ reflect.Type, tag string) []int {
+	t.Helper()
+	for f := range typ.Fields() {
+		if f.Tag.Get("mapstructure") == tag {
+			return f.Index
+		}
+	}
+
+	t.Fatalf("no field tagged %q in %s", tag, typ)
+
+	return nil
+}
+
+func TestLoad_UnsetEnvKeepsDefaultsAndYAML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pacer.yaml")
+	yaml := "auth:\n  oidc:\n    allowed_domains: [yaml.example]\n"
+	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(c.Auth.OIDC.AllowedDomains, []string{"yaml.example"}) {
+		t.Errorf("allowed_domains = %q", c.Auth.OIDC.AllowedDomains)
+	}
+
+	if c.Server.Addr != ":3000" || c.Retention.AuditDays != 90 {
+		t.Errorf("defaults lost: addr=%q audit_days=%d", c.Server.Addr, c.Retention.AuditDays)
+	}
+
+	if c.Auth.OIDC.RequireEmailVerified != nil {
+		t.Error("require_email_verified must stay nil when unset")
+	}
+}
+
+func TestLoad_BadEnvValueFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pacer.yaml")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PACER_GITHUB_APP_ID", "not-a-number")
+	if _, err := Load(path); err == nil {
+		t.Fatal("want an error for a non-numeric app_id")
+	}
+}
+
+func TestValidate_RejectsExamplePlaceholders(t *testing.T) {
+	b, err := os.ReadFile("../../../examples/kustomize/overlays/example/secret-env.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found := 0
+	for line := range strings.Lines(string(b)) {
+		key, val, ok := strings.Cut(strings.TrimSpace(line), ": ")
+		if !ok || !strings.HasPrefix(key, "PACER_") {
+			continue
+		}
+
+		found++
+		t.Run(key, func(t *testing.T) {
+			c := validBase()
+			switch key {
+			case "PACER_AUTH_JWT_SECRET":
+				c.Auth.JWTSecret = val
+			case "PACER_GITHUB_WEBHOOK_SECRET":
+				c.GitHub.WebhookSecret = val
+			case "PACER_GITHUB_CALLBACK_HMAC_SECRET":
+				c.GitHub.CallbackHMACSecret = val
+			default:
+				t.Fatalf("unhandled example secret %s", key)
+			}
+
+			if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "example placeholder") {
+				t.Fatalf("want a placeholder error, got %v", err)
+			}
+		})
+	}
+
+	if found == 0 {
+		t.Fatal("no PACER_ secrets found in the example overlay")
 	}
 }
