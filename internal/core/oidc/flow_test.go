@@ -24,7 +24,7 @@ func TestFlexBool_Decode(t *testing.T) {
 			continue
 		}
 
-		if bool(c.EmailVerified) != want {
+		if c.EmailIsVerified() != want {
 			t.Errorf("%s: want %v", in, want)
 		}
 	}

@@ -38,7 +38,8 @@ terraform apply
 3. SSH-via-SSM (no keypair required) to grab the bootstrap password:
    ```bash
    aws ssm start-session --target $(terraform output -raw instance_id)
-   sudo journalctl -u pacer | grep 'first-run password'
+   sudo cat /var/lib/pacer/bootstrap-password
+   sudo rm /var/lib/pacer/bootstrap-password
    ```
 4. Browse to `https://<fqdn>/`. Log in as `var.operator_email` with
    that password.

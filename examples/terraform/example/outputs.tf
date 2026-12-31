@@ -3,7 +3,7 @@
 # Pacer, Copyright (c) 2026 YouSysAdmin
 
 output "console_url" {
-  description = "Browse here once cloud-init finishes (~2 min after apply). The first-run bootstrap password is in journalctl on the host."
+  description = "Browse here once cloud-init finishes (~2 min after apply). The first-run bootstrap password is in /var/lib/pacer/bootstrap-password on the host."
   value       = module.pacer.console_url
 }
 

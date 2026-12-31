@@ -89,9 +89,13 @@ type AuthLocalConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 
 	// Email is the bootstrap user's address. On first run with an
-	// empty users table, the tool inserts a user with this email and
-	// a generated password (logged to stderr ONCE).
+	// empty users table, the tool inserts a user with this email.
 	Email string `mapstructure:"email"`
+
+	// Password is that user's password, read on the first run only.
+	// Empty means a generated one, written to a file beside the
+	// database.
+	Password string `mapstructure:"password"`
 }
 
 type AuthOIDCConfig struct {
@@ -355,6 +359,9 @@ func (c *Config) Validate() error {
 			}
 
 			c.Auth.Local.Email = strings.TrimSpace(strings.ToLower(c.Auth.Local.Email))
+			if err := validateLocalPassword(c.Auth.Local.Password); err != nil {
+				return err
+			}
 		}
 
 		if c.Auth.OIDC.Enabled {
@@ -428,6 +435,21 @@ func (c *Config) Validate() error {
 	}
 
 	return nil
+}
+
+// validateLocalPassword checks the optional first-run password.
+// 72 bytes is the most bcrypt accepts.
+func validateLocalPassword(p string) error {
+	switch {
+	case p == "":
+		return nil
+	case strings.HasPrefix(p, placeholderPrefix):
+		return fmt.Errorf("auth.local.password still holds the example placeholder, set a real value")
+	case len(p) < 12 || len(p) > 72:
+		return fmt.Errorf("auth.local.password must be 12 to 72 bytes long")
+	default:
+		return nil
+	}
 }
 
 // validateHTTPSURL fails fast with a clear, field-named error when

@@ -163,7 +163,7 @@ func (h *Handler) findOrCreateOIDCUser(c *fiber.Ctx, claims *pacoidc.Claims) (*u
 			return nil, err
 		}
 
-		if existing != nil && !bool(claims.EmailVerified) {
+		if existing != nil && !claims.EmailIsVerified() {
 			return nil, fmt.Errorf("email %q matches an existing account but the IdP did not mark it verified, refusing to link", email)
 		}
 

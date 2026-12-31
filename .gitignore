@@ -13,6 +13,7 @@ node_modules/
 *.db
 *.db-shm
 *.db-wal
+bootstrap-password
 
 # TLS / signing material — never commit
 *.pem

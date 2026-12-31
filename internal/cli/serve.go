@@ -17,7 +17,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/pricing"
 	"github.com/spf13/cobra"
 
-	"github.com/yousysadmin/pacer/internal/core/authenticator"
 	"github.com/yousysadmin/pacer/internal/core/awscfg"
 	"github.com/yousysadmin/pacer/internal/core/awspreflight"
 	"github.com/yousysadmin/pacer/internal/core/ec2identity"
@@ -31,11 +30,8 @@ import (
 	"github.com/yousysadmin/pacer/internal/core/validation"
 	"github.com/yousysadmin/pacer/internal/database/sqlite"
 	"github.com/yousysadmin/pacer/internal/domain/settings"
-	usermodel "github.com/yousysadmin/pacer/internal/models/user"
 	"github.com/yousysadmin/pacer/internal/orchestrator"
 	"github.com/yousysadmin/pacer/internal/server"
-
-	"uuid"
 )
 
 func newServeCmd() *cobra.Command {
@@ -192,9 +188,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 
 	// Auth bootstrap: when local login is enabled and there's no
-	// user yet, mint one with a random password and log the
-	// plaintext to stderr ONCE.
-	// Operator copies it. Subsequent starts skip the mint.
+	// user yet, create it. Subsequent starts skip this.
 	if !cfg.Auth.Disabled && cfg.Auth.Local.Enabled {
 		if err := bootstrapUser(context.Background(), rt); err != nil {
 			return fmt.Errorf("auth bootstrap: %w", err)
@@ -270,51 +264,4 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 		return err
 	}
-}
-
-// bootstrapUser inserts the first operator user when the users table is empty.
-// Generates a 16-char random password, hashes it, and
-// LOGS THE PLAINTEXT ONCE so the operator can copy it.
-// Subsequent starts find the user and no-op.
-func bootstrapUser(ctx context.Context, rt *env.Runtime) error {
-	count, err := rt.Store.User.Count(ctx)
-	if err != nil {
-		return fmt.Errorf("count users: %w", err)
-	}
-
-	if count > 0 {
-		return nil
-	}
-
-	plain, err := authenticator.GeneratePassword()
-	if err != nil {
-		return fmt.Errorf("generate password: %w", err)
-	}
-
-	hash, err := authenticator.HashPassword(plain)
-	if err != nil {
-		return fmt.Errorf("hash password: %w", err)
-	}
-
-	u := &usermodel.User{
-		ID:           uuid.New().String(),
-		Email:        rt.Config.Auth.Local.Email,
-		PasswordHash: hash,
-		Role:         usermodel.RoleAdmin,
-		SuperUser:    true,
-	}
-	if err := rt.Store.User.Put(ctx, u); err != nil {
-		return fmt.Errorf("put user: %w", err)
-	}
-
-	fmt.Fprintf(os.Stderr,
-		"\n========================================================\n"+
-			"AUTH BOOTSTRAP: created user %s\n"+
-			"  password: %s\n"+
-			"  (this is the only time the password is shown)\n"+
-			"========================================================\n\n",
-		u.Email, plain)
-	rt.Log.Info("auth: bootstrap user created", "email", u.Email, "user_id", u.ID)
-
-	return nil
 }

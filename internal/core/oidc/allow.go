@@ -10,6 +10,9 @@ import (
 	"strings"
 )
 
+// googleIssuer is the one issuer shared by every Google account.
+const googleIssuer = "https://accounts.google.com"
+
 // Admit checks the allowlist surface against the ID-token claims.
 // Returns nil when the user is admitted, or a deny error suitable
 // for showing to operators in audit logs (NOT to the end user, who
@@ -17,7 +20,8 @@ import (
 // failed).
 //
 // Order of checks:
-//  1. email_verified (if RequireEmailVerified)
+//  1. email_verified (if RequireEmailVerified, and an explicit false
+//     whenever an email list decides)
 //  2. allowed_emails (most specific)
 //  3. allowed_domains
 //  4. allowed_groups (operator-supplied claim name)
@@ -25,11 +29,20 @@ import (
 // All-empty allowlists pass automatically - the IdP is the gate.
 func (p *Provider) Admit(c *Claims) error {
 	cfg := p.cfg
-	if cfg.RequireEmailVerified && !bool(c.EmailVerified) {
-		return fmt.Errorf("email_verified=false on id_token")
+	if cfg.RequireEmailVerified && !c.EmailIsVerified() {
+		return fmt.Errorf("email_verified is false or missing on id_token")
+	}
+
+	usesEmail := len(cfg.AllowedEmails) > 0 || len(cfg.AllowedDomains) > 0
+	if usesEmail && c.EmailVerified != nil && !c.EmailIsVerified() {
+		return fmt.Errorf("email_verified=false on id_token, refusing to match the email allowlist")
 	}
 
 	if err := p.AdmitEmail(c.Email); err != nil {
+		return err
+	}
+
+	if err := p.admitGoogleDomain(c); err != nil {
 		return err
 	}
 
@@ -61,6 +74,27 @@ func (p *Provider) Admit(c *Claims) error {
 		if !matched {
 			return fmt.Errorf("none of user's groups %v overlap allowed_groups", groups)
 		}
+	}
+
+	return nil
+}
+
+// admitGoogleDomain backs allowed_domains with the hd claim when the
+// IdP is Google. A personal Google account can carry a company address
+// and outlive the Workspace account, but only Workspace members get hd.
+func (p *Provider) admitGoogleDomain(c *Claims) error {
+	cfg := p.cfg
+	if cfg.Issuer != googleIssuer || len(cfg.AllowedDomains) == 0 || len(cfg.AllowedEmails) > 0 {
+		return nil
+	}
+
+	hd, _ := c.Raw["hd"].(string)
+	if hd == "" {
+		return fmt.Errorf("google account %q is not a Workspace member (no hd claim)", c.Email)
+	}
+
+	if !contains(cfg.AllowedDomains, strings.ToLower(hd)) {
+		return fmt.Errorf("google Workspace domain %q not on allowed_domains list", hd)
 	}
 
 	return nil

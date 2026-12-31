@@ -50,7 +50,7 @@ auth:
 
   local:
     enabled: true
-    email: ops@example.com # bootstrap user on first start; password logged once to stderr
+    email: ops@example.com # bootstrap user on first start; password is written to ./bootstrap-password
 
 database:
   engine: sqlite

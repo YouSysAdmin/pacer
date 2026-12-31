@@ -133,10 +133,13 @@ auth:
 
   local:
     enabled: true
-    # On first start with an empty users table, the tool mints this user with a
-    # random password and logs the plaintext to stderr ONCE.  Copy it before
-    # the line scrolls off; password reset = wipe the row + restart.
+    # On first start with an empty users table, the tool creates this user.
+    # Password reset = wipe the row + restart.
     email: ops@example.com
+    # 12 to 72 bytes, read only when the user is created. Prefer
+    # PACER_AUTH_LOCAL_PASSWORD. Empty = a random one, written to the file
+    # bootstrap-password next to the database. Delete the file after reading.
+    # password: ""
 
   # OIDC SSO. When oidc.enabled is true, local login is auto-disabled
   # at startup -- local stays available only for first-setup / break-glass.

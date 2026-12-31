@@ -55,11 +55,18 @@ func (p *Provider) Authorize(jwtSecret []byte) (redirectURL, cookieValue string,
 // Claims is the subset of ID-token + UserInfo claims the callback
 // needs to make an admit/deny decision.
 type Claims struct {
-	Subject       string         `json:"sub"`
-	Email         string         `json:"email"`
-	EmailVerified FlexBool       `json:"email_verified"`
+	Subject string `json:"sub"`
+	Email   string `json:"email"`
+
+	// EmailVerified is nil when the IdP does not send the claim.
+	EmailVerified *FlexBool      `json:"email_verified"`
 	Name          string         `json:"name"`
-	Raw           map[string]any `json:"-"` // for groups_claim lookup
+	Raw           map[string]any `json:"-"` // for groups_claim and hd lookup
+}
+
+// EmailIsVerified reports whether the IdP vouches for the email.
+func (c *Claims) EmailIsVerified() bool {
+	return c.EmailVerified != nil && bool(*c.EmailVerified)
 }
 
 // FlexBool decodes a JSON bool or the strings "true"/"false". Some

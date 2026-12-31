@@ -21,7 +21,7 @@ The `queue` component appears when a job has waited for a runner longer than `al
 
 ![Sign in](screenshots/01-login.png)
 
-The login screen is the first thing operators see when `auth.disabled: false`. Local sign-in uses the bootstrap email + the random password Pacer logs once to stderr on first start. If `auth.oidc.enabled: true`, an additional **Sign in with SSO** button appears above the divider.
+The login screen is the first thing operators see when `auth.disabled: false`. Local sign-in uses the bootstrap email + the password set in `auth.local.password`, or the random one Pacer writes to a file on first start. If `auth.oidc.enabled: true`, an additional **Sign in with SSO** button appears above the divider.
 
 The page disappears entirely when `auth.disabled: true` — the layout detects the flag and routes everything to the dashboard. Useful for private-network deployments behind a reverse proxy that already authenticates.
 

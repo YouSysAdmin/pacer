@@ -149,13 +149,14 @@ auth:
 | `auth.session_ttl`                      | Cookie lifetime. Empty defaults to `12h`. Validated at startup — typos like `12hours` fail-fast.                                                                                               |
 | `auth.local.enabled`                    | Turns on email + password local login. The bootstrap flow runs at first start when both `local.enabled` and an empty `users` table coincide. **Auto-disabled when `auth.oidc.enabled: true`.** |
 | `auth.local.email`                      | The bootstrap user's email. Lower-cased + trimmed at config-load time so casing in YAML doesn't cause a lookup miss.                                                                           |
+| `auth.local.password`                   | The bootstrap user's password, 12 to 72 bytes, read only when that user is created. Empty (default) = a random one, written to `bootstrap-password` next to the database. Prefer `PACER_AUTH_LOCAL_PASSWORD`. |
 | `auth.oidc.enabled`                     | Turns on the OIDC Authorization Code + PKCE flow. Local login is auto-disabled when this is on. Required peers: `issuer`, `client_id`, `client_secret`, `redirect_url`.                        |
 | `auth.oidc.name`                        | Display name for the sign-in button ("Sign in with Acme SSO"). Optional - omit it and the button falls back to the issuer's host, which is the pre-existing behavior. Display only; nothing in the flow keys off it. |
 | `auth.oidc.issuer`                      | The IdP's issuer URL (e.g. `https://accounts.google.com`, `https://oauth.id.jumpcloud.com/`, `https://login.microsoftonline.com/<tenant>/v2.0`). Must include `http://` or `https://` and a host -- bare identifiers are rejected at startup. Discovery (`/.well-known/openid-configuration`) happens at startup. Must NOT share a host with `redirect_url` (issuer is the IdP, redirect_url is pacer). |
 | `auth.oidc.client_id` / `client_secret` | App registration on the IdP. Prefer `PACER_AUTH_OIDC_CLIENT_SECRET=...` env var to keep the secret out of YAML.                                                                                |
 | `auth.oidc.redirect_url`                | Callback URL the IdP redirects back to. Must be `<server.public_url>/api/auth/oidc/callback` and registered with the IdP exactly.                                                              |
 | `auth.oidc.scopes`                      | OIDC scopes; defaults to `[openid, email, profile]`. Add `groups` (or whatever your IdP uses) if you set `allowed_groups`.                                                                     |
-| `auth.oidc.require_email_verified`      | Reject sign-ins where the ID token's `email_verified` is false. Default `true`. Disable only for IdPs that don't surface the claim.                                                            |
+| `auth.oidc.require_email_verified`      | Reject sign-ins where the ID token's `email_verified` is false. Default `true`. Disable only for IdPs that don't surface the claim: `allowed_emails` and `allowed_domains` then trust whatever email the IdP sends. An explicit `false` never passes those two lists. |
 | `auth.oidc.allowed_emails`              | Explicit allowlist of email addresses (e.g. `[ops@example.com]`). Most-specific match — when an entry matches, other allowlists are skipped. All-empty allowlists pass automatically (the IdP is the gate). Entries must be fully-qualified addresses; bare `@example.com`-style entries are rejected at startup — use `allowed_domains` for that. |
 | `auth.oidc.allowed_domains`             | Domain allowlist (e.g. `[example.com]`). The user's email must end in `@<domain>` (case-insensitive).                                                                                          |
 | `auth.oidc.groups_claim`                | JSON claim key the IdP returns groups under. Varies: `groups` (Okta / Auth0 / Keycloak / JumpCloud / Entra ID), `cognito:groups` (Cognito), `roles` (some Keycloak setups). Required when `allowed_groups` is set. |
@@ -663,9 +664,9 @@ kubectl port-forward -n pacer svc/pacer 3000:80   # local smoke-test
   the new pod will fail to schedule until the old one detaches; that just looks like a slow restart.
 - **`fsGroup: 65532`** is load-bearing — the distroless image runs as UID 65532, but a fresh PVC mount is owned by root
   unless you set `fsGroup`.
-- **`readOnlyRootFilesystem: true`** is fine — Pacer only writes to `/data`. Bootstrap-password output goes to stdout.
-- **First-start bootstrap.** The plaintext bootstrap password lands in pod logs once. Capture it before the pod
-  restarts (or wipe the user row in SQLite and restart, see "First-start bootstrap" above).
+- **`readOnlyRootFilesystem: true`** is fine — Pacer only writes to `/data`.
+- **First-start bootstrap.** Set `PACER_AUTH_LOCAL_PASSWORD` in the Secret before the first start, see
+  [First-start bootstrap](#first-start-bootstrap).
 - **`public_url` matches the Ingress host.** The webhook URL on the GitHub App settings page must match too — pacer
   doesn't rewrite it.
 - **TLS at the edge.** Use `server.tls.mode: none` and let the Ingress / LoadBalancer terminate. ACME-in-pod with
@@ -735,20 +736,23 @@ callbacks from spawned runners stay HMAC-only regardless — they don't accept s
 ### First-start bootstrap
 
 On first start with `auth.local.enabled: true` and an empty `users` table, the tool mints one user with the email from
-`auth.local.email` and a random 16-char password, then logs the **plaintext password to stderr ONCE**:
+`auth.local.email`. Its password is one of:
 
+- **`auth.local.password`**, best set as `PACER_AUTH_LOCAL_PASSWORD` (12 to 72 bytes). Use this on Kubernetes, where the
+  distroless image has no shell to read a file with. It is read only when the user is created, so changing it later has
+  no effect.
+- **A random password**, when that key is empty. Pacer writes it to `bootstrap-password` next to the database, readable
+  only by the service user, and logs the file's path. The password itself is never logged:
+
+```bash
+sudo cat /var/lib/pacer/bootstrap-password
+sudo rm /var/lib/pacer/bootstrap-password   # after you saved it
 ```
-========================================================
-AUTH BOOTSTRAP: created user ops@example.com
-  password: aB3xY9k2pQ7mN4vL
-  (this is the only time the password is shown)
-========================================================
-```
 
-Copy it before that message scrolls off — there is no recovery path. Subsequent starts find the user and no-op (the
-message doesn't print again).
+Pacer versions before this one printed the password to the log, where it **stays valid** as long as the log is kept. If
+other people can read those logs, reset the password as below.
 
-If you lose the password, wipe the row and restart:
+If you lose the password, wipe the row and restart to go through the same steps again:
 
 ```bash
 sqlite3 /var/lib/pacer/state.db "DELETE FROM users WHERE email = 'ops@example.com';"
@@ -778,9 +782,11 @@ gating is a no-op for the operator who set up the install.
 
 - **JWT secret leak / suspicion:** rotate `auth.jwt_secret` and restart. Every live session is invalidated immediately.
 - **GitHub webhook secret:** update `github.webhook_secret` in YAML AND on the GitHub App settings page in lock-step.
-  In-flight deliveries between the two changes will fail HMAC verify; GitHub retries.
+  Deliveries between the two changes fail HMAC verify and are **not** resent, neither by GitHub nor by Pacer. Redeliver
+  them by hand from the App's **Advanced** page.
 - **GitHub App private key:** generate a new one in App settings; replace the `.pem` at `github.private_key_path`;
-  restart. Old keys are revoked instantly on GitHub's side.
+  restart. Then **delete the old key** in the App settings: an App can have several keys, and the old one keeps working
+  until you delete it. If you suspect a leak, delete it at once and accept the short outage.
 
 ### Pre-auth deploys (auth.disabled: true)
 
@@ -828,9 +834,9 @@ user it authenticates is admitted.
 
 | Field                    | Effect                                                                                       |
 |--------------------------|----------------------------------------------------------------------------------------------|
-| `require_email_verified` | Default true; rejects sign-ins where `email_verified=false` on the ID token.                 |
+| `require_email_verified` | Default true; rejects sign-ins where `email_verified` is false or missing on the ID token. When off, an explicit false still cannot pass the two email lists. |
 | `allowed_emails`         | Most-specific match. When an entry matches, the other allowlists are skipped.                |
-| `allowed_domains`        | Email must end in `@<domain>` (case-insensitive).                                            |
+| `allowed_domains`        | Email must end in `@<domain>` (case-insensitive). With Google the account must also belong to that Workspace. |
 | `allowed_groups`         | The user's groups (read from the operator-supplied `groups_claim`) must intersect this list. |
 
 #### Coexistence with local auth
@@ -854,7 +860,7 @@ provider-specific gotchas:
 |------------------------|-------------------------------------------------------------------|--------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **Okta**               | `https://<org>.okta.com/oauth2/default`                          | `groups`           | Add the `groups` scope on the Okta app config; the `default` authorization server emits it.                                                                            |
 | **Auth0**              | `https://<tenant>.auth0.com/`                                     | `groups`           | Configure a custom claim via Auth0 Action / Rule to surface `groups` in the ID token (Auth0 doesn't ship the claim by default).                                        |
-| **Google Workspace**   | `https://accounts.google.com`                                     | -                  | No groups in the ID token. Use `allowed_domains` (your Workspace domain) and / or `allowed_emails` for gating.                                                         |
+| **Google Workspace**   | `https://accounts.google.com`                                     | -                  | No groups in the ID token. Use `allowed_domains` or `allowed_emails` for gating. With `allowed_domains` the `hd` claim must be on the list too, which keeps out personal Google accounts that use a company address. If people sign in with a secondary domain, list the primary Workspace domain as well. |
 | **AWS Cognito**        | `https://cognito-idp.<region>.amazonaws.com/<region>_<poolID>`   | `cognito:groups`   | Use the pool **ID** (e.g. `us-east-1_abc123`), not the pool name. Get it from `aws cognito-idp list-user-pools --max-results 50` or the console.                       |
 | **Keycloak**           | `https://<host>/realms/<realm>`                                   | `groups` (default) | Some setups expose `roles` instead - check what your client mappers emit. Add a "Group Membership" mapper if `groups` is empty.                                        |
 | **Azure AD / Entra ID** | `https://login.microsoftonline.com/<tenant>/v2.0`                | `groups`           | Groups arrive as object IDs (UUIDs) by default. Either configure the app registration to emit group **names** in the token, or list the UUIDs in `allowed_groups`.     |

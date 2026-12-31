@@ -72,12 +72,8 @@ kubectl apply -k .
 kubectl -n pacer logs -l app=pacer -f
 ```
 
-First-start bootstrap prints the random admin password to stdout
-once. Capture it from the logs before the pod restarts:
-
-```bash
-kubectl -n pacer logs -l app=pacer | grep -A2 'AUTH BOOTSTRAP'
-```
+Sign in with `auth.local.email` and the `PACER_AUTH_LOCAL_PASSWORD`
+you set in `secret-env.yaml`.
 
 ## What this does NOT do
 

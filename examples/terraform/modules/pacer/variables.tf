@@ -200,7 +200,7 @@ variable "session_ttl" {
 }
 
 variable "operator_email" {
-  description = "Bootstrap-once local user email. Pacer logs the random password to journald exactly once on first boot; tail with: journalctl -u pacer | grep 'first-run password'. Required when auth_local_enabled=true."
+  description = "Bootstrap-once local user email. Pacer writes the random password to /var/lib/pacer/bootstrap-password on first boot. Required when auth_local_enabled=true."
   type        = string
   default     = ""
 }

@@ -254,6 +254,8 @@ func TestValidate_RejectsExamplePlaceholders(t *testing.T) {
 				c.GitHub.WebhookSecret = val
 			case "PACER_GITHUB_CALLBACK_HMAC_SECRET":
 				c.GitHub.CallbackHMACSecret = val
+			case "PACER_AUTH_LOCAL_PASSWORD":
+				c.Auth.Local = AuthLocalConfig{Enabled: true, Email: "ops@example.com", Password: val}
 			default:
 				t.Fatalf("unhandled example secret %s", key)
 			}
@@ -266,5 +268,23 @@ func TestValidate_RejectsExamplePlaceholders(t *testing.T) {
 
 	if found == 0 {
 		t.Fatal("no PACER_ secrets found in the example overlay")
+	}
+}
+
+func TestValidate_LocalPassword(t *testing.T) {
+	for name, tc := range map[string]struct {
+		password string
+		ok       bool
+	}{
+		"not set":   {"", true},
+		"good":      {"correct horse battery", true},
+		"too short": {"short", false},
+		"too long":  {strings.Repeat("x", 73), false},
+	} {
+		c := validBase()
+		c.Auth.Local = AuthLocalConfig{Enabled: true, Email: "ops@example.com", Password: tc.password}
+		if err := c.Validate(); (err == nil) != tc.ok {
+			t.Errorf("%s: ok=%v err=%v", name, tc.ok, err)
+		}
 	}
 }

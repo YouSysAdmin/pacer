@@ -54,7 +54,7 @@ func TestFindOrCreateOIDCUser_UnverifiedEmailNeverLinksOrDuplicates(t *testing.T
 	var gotErr error
 	var gotUser *usermodel.User
 	app.Get("/", func(c *fiber.Ctx) error {
-		gotUser, gotErr = h.findOrCreateOIDCUser(c, &pacoidc.Claims{Subject: "sub-1", Email: "OPS@example.com", EmailVerified: false})
+		gotUser, gotErr = h.findOrCreateOIDCUser(c, &pacoidc.Claims{Subject: "sub-1", Email: "OPS@example.com"})
 
 		return c.SendStatus(200)
 	})

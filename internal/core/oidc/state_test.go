@@ -60,7 +60,7 @@ func TestAdmit(t *testing.T) {
 			raw["groups"] = groups
 		}
 
-		return &Claims{Subject: "sub", Email: email, EmailVerified: FlexBool(verified), Raw: raw}
+		return &Claims{Subject: "sub", Email: email, EmailVerified: new(FlexBool(verified)), Raw: raw}
 	}
 	cases := []struct {
 		name string
@@ -88,6 +88,58 @@ func TestAdmit(t *testing.T) {
 		err := admitProvider(tc.cfg).Admit(tc.c)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: ok=%v err=%v", tc.name, tc.ok, err)
+		}
+	}
+}
+
+func TestAdmit_UnverifiedEmailCannotUseEmailLists(t *testing.T) {
+	no := FlexBool(false)
+	domains := Config{AllowedDomains: []string{"x.io"}}
+	emails := Config{AllowedEmails: []string{"a@x.io"}}
+	groups := Config{GroupsClaim: "groups", AllowedGroups: []string{"admins"}}
+	raw := map[string]any{"groups": "admins"}
+	for name, tc := range map[string]struct {
+		cfg      Config
+		verified *FlexBool
+		ok       bool
+	}{
+		"domain, explicit false":    {domains, &no, false},
+		"email, explicit false":     {emails, &no, false},
+		"domain, claim absent":      {domains, nil, true},
+		"group, explicit false":     {groups, &no, true},
+		"required and claim absent": {Config{RequireEmailVerified: true}, nil, false},
+	} {
+		err := admitProvider(tc.cfg).Admit(&Claims{Subject: "s", Email: "a@x.io", EmailVerified: tc.verified, Raw: raw})
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: ok=%v err=%v", name, tc.ok, err)
+		}
+	}
+}
+
+func TestAdmit_GoogleNeedsWorkspaceMembership(t *testing.T) {
+	google := Config{Issuer: googleIssuer, AllowedDomains: []string{"x.io"}}
+	listed := Config{Issuer: googleIssuer, AllowedDomains: []string{"x.io"}, AllowedEmails: []string{"a@x.io"}}
+	other := Config{Issuer: "https://idp.example.com", AllowedDomains: []string{"x.io"}}
+	for name, tc := range map[string]struct {
+		cfg Config
+		hd  any
+		ok  bool
+	}{
+		"member":                   {google, "X.io", true},
+		"personal account":         {google, nil, false},
+		"another Workspace":        {google, "evil.test", false},
+		"not a string":             {google, 1, false},
+		"email listed by operator": {listed, nil, true},
+		"other IdP":                {other, nil, true},
+	} {
+		raw := map[string]any{}
+		if tc.hd != nil {
+			raw["hd"] = tc.hd
+		}
+
+		err := admitProvider(tc.cfg).Admit(&Claims{Subject: "s", Email: "a@x.io", EmailVerified: new(FlexBool(true)), Raw: raw})
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: ok=%v err=%v", name, tc.ok, err)
 		}
 	}
 }
