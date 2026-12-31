@@ -242,6 +242,8 @@ type StatsStore interface {
 // the dedup check). Pruning runs from a serve-bound goroutine so the
 // table doesn't grow without bound.
 type WebhookStore interface {
+	// Delete removes one delivery row so it can be processed again.
+	Delete(ctx context.Context, id string) error
 	DeleteOlderThan(ctx context.Context, cutoff time.Time) (int, error)
 }
 

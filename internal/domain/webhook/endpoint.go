@@ -21,6 +21,7 @@ import (
 	"uuid"
 
 	"github.com/yousysadmin/pacer/internal/core/env"
+	"github.com/yousysadmin/pacer/internal/core/ghapp"
 	"github.com/yousysadmin/pacer/internal/core/response"
 	jobstore "github.com/yousysadmin/pacer/internal/domain/job"
 	"github.com/yousysadmin/pacer/internal/domain/pool"
@@ -29,14 +30,30 @@ import (
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
 )
 
-type Handler struct {
-	Runtime *env.Runtime
+// JobFetcher is the slice of the GitHub client this handler uses.
+type JobFetcher interface {
+	WorkflowJob(ctx context.Context, installationID int64, repoOwner, repoName string, jobID int64) ([]byte, error)
 }
 
+type Handler struct {
+	Runtime *env.Runtime
+	// GH confirms that a late queued event is still current. Optional.
+	GH JobFetcher
+}
+
+const (
+	// staleQueuedAge is how old a job may be before its queued event is
+	// checked against GitHub. Redelivered events can be hours old.
+	staleQueuedAge = 2 * time.Minute
+
+	// staleCheckTimeout keeps the reply inside GitHub's 10s limit.
+	staleCheckTimeout = 5 * time.Second
+)
+
 // Receive is POST /api/webhook.
-// GitHub retries on non-2xx within a short window, so we only return 4xx for genuinely-unrecoverable
-// inputs (bad signature, malformed JSON).
-// Logical drops (unbound repo, no pool match, disabled project) reply 200 so GitHub stops resending.
+// GitHub never retries a failed delivery by itself. orchestrator.Redeliverer asks it to, for anything
+// but 400 and 401, so those are kept for genuinely-unrecoverable inputs (bad signature, malformed JSON).
+// Logical drops (unbound repo, no pool match, disabled project) reply 200 and are not redelivered.
 func (h *Handler) Receive(c *fiber.Ctx) error {
 	body := c.Body()
 	sig := c.Get("X-Hub-Signature-256")
@@ -63,9 +80,9 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 		return response.Internal(c, err)
 	}
 	if hadDeliveryID && !inserted {
-		// GitHub is retrying a delivery we already processed (or are
+		// A redelivery of something we already processed (or are
 		// processing concurrently).
-		// Reply 200 so it stops resending.
+		// Reply 200 so it is not redelivered again.
 		// We deliberately don't re-dispatch - replaying workflow_job
 		// "queued" would double-enqueue, and replaying "completed"
 		// would re-audit a closed job.
@@ -73,6 +90,19 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 		return response.Success(c, fiber.Map{"status": "duplicate", "delivery": delivery})
 	}
 
+	// Deferred so a panic also counts as not handled.
+	handled := false
+	defer func() {
+		if !handled {
+			h.forgetDelivery(ctx, delivery)
+		}
+	}()
+	err = h.dispatch(c, event, body, delivery)
+	handled = err == nil && c.Response().StatusCode() < fiber.StatusInternalServerError
+	return err
+}
+
+func (h *Handler) dispatch(c *fiber.Ctx, event string, body []byte, delivery string) error {
 	switch event {
 	case "ping":
 		return response.Success(c, fiber.Map{"pong": true})
@@ -81,6 +111,15 @@ func (h *Handler) Receive(c *fiber.Ctx) error {
 	default:
 		slog.Info("webhook event ignored", "event", event, "delivery", delivery)
 		return response.NoContent(c)
+	}
+}
+
+// forgetDelivery drops the dedup row of a delivery that failed, so its
+// redelivery is processed instead of being taken for a duplicate.
+func (h *Handler) forgetDelivery(ctx context.Context, delivery string) {
+	if err := h.Runtime.Store.Webhook.Delete(context.WithoutCancel(ctx), delivery); err != nil {
+		slog.Error("webhook: failed delivery not forgotten, its redelivery will be dropped",
+			"delivery", delivery, "err", err)
 	}
 }
 
@@ -93,6 +132,8 @@ type workflowJobPayload struct {
 		Conclusion string   `json:"conclusion"`
 		Labels     []string `json:"labels"`
 		Name       string   `json:"name"`
+
+		CreatedAt time.Time `json:"created_at"`
 		// RunnerName is the only authoritative statement of which
 		// machine ran this job. Null on the queued action, populated
 		// from in_progress onwards. See reconcileRunner.
@@ -234,6 +275,12 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 		return response.Success(c, fiber.Map{"status": "duplicate", "job_id": existing.ID})
 	}
 
+	if h.noLongerQueued(ctx, p) {
+		slog.Info("webhook drop: late queued event for a job that moved on",
+			"gh_job_id", p.WorkflowJob.ID, "repo", p.Repository.FullName, "delivery", delivery)
+		return response.Success(c, fiber.Map{"status": "ignored", "reason": "job is no longer queued"})
+	}
+
 	j := &job.Job{
 		ID:             uuid.New().String(),
 		GHJobID:        p.WorkflowJob.ID,
@@ -270,6 +317,38 @@ func (h *Handler) enqueue(ctx context.Context, c *fiber.Ctx, p *workflowJobPaylo
 		"job_id", j.ID, "gh_job_id", j.GHJobID, "repo", j.RepoFullName,
 		"project", proj.Name, "scope", proj.Scope, "pool", chosen.Name)
 	return response.Success(c, fiber.Map{"status": "enqueued", "job_id": j.ID, "pool": chosen.Name})
+}
+
+// noLongerQueued asks GitHub about a job whose queued event arrived
+// late. Its completed event may have come and gone already, and then
+// nothing would ever finalize the row. Any doubt counts as queued.
+func (h *Handler) noLongerQueued(ctx context.Context, p *workflowJobPayload) bool {
+	created := p.WorkflowJob.CreatedAt
+	if h.GH == nil || created.IsZero() || time.Since(created) < staleQueuedAge {
+		return false
+	}
+	owner, name, ok := strings.Cut(p.Repository.FullName, "/")
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, staleCheckTimeout)
+	defer cancel()
+	raw, err := h.GH.WorkflowJob(ctx, p.Installation.ID, owner, name, p.WorkflowJob.ID)
+	if err != nil {
+		if apiErr, ok := errors.AsType[*ghapp.APIError](err); ok && apiErr.StatusCode == fiber.StatusNotFound {
+			return true
+		}
+		slog.Warn("webhook: late queued event not verified, enqueueing anyway",
+			"gh_job_id", p.WorkflowJob.ID, "err", err)
+		return false
+	}
+	var gh struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &gh); err != nil {
+		return false
+	}
+	return gh.Status == "in_progress" || gh.Status == "completed"
 }
 
 // routeProject resolves which project owns this workflow_job. Returns

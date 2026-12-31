@@ -44,7 +44,7 @@ func registerRoutes(app *fiber.App, rt *env.Runtime) {
 	// NOT under requireAuth: GitHub authenticates via the X-Hub-Signature HMAC,
 	// not a session cookie.
 	if rt.GHApp != nil {
-		wh := &webhook.Handler{Runtime: rt}
+		wh := &webhook.Handler{Runtime: rt, GH: rt.GHApp}
 		api.Post("/webhook", wh.Receive)
 	}
 

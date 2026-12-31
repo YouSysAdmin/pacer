@@ -42,6 +42,7 @@ func newHarness(t *testing.T) *harness {
 	rt := runtimeutil.NewRuntime(t, &env.Config{
 		GitHub: env.GitHubConfig{WebhookSecret: testSecret},
 	})
+	rt.Store.Webhook = NewStore(rt.DB.DB())
 	h := &Handler{Runtime: rt}
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
 	app.Post("/api/webhook", h.Receive)

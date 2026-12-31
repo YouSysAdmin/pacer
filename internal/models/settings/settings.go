@@ -32,6 +32,10 @@ const (
 
 // Setting is one row in the settings table. Value is opaque to the
 // store (semantics live in callers).
+// KeyWebhookScanSince is the RFC3339 time up to which every failed
+// webhook delivery is known to be settled.
+const KeyWebhookScanSince = "webhook_scan_since"
+
 type Setting struct {
 	Key       string    `json:"key"`
 	Value     string    `json:"value"`
