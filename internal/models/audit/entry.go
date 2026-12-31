@@ -55,7 +55,10 @@ const (
 	// spawned for it - normal whenever a pool runs more than one job
 	// at a time, and recorded because it moves what the reaper will
 	// terminate and fail.
-	ActionJobRunnerRebound   = "job.runner_rebound"
+	ActionJobRunnerRebound = "job.runner_rebound"
+	// The job's instance ended without running it, so it went back in
+	// the queue for a new one.
+	ActionJobRequeued        = "job.requeued"
 	ActionInstanceLaunched   = "instance.launched"
 	ActionInstanceRegistered = "instance.registered"
 	// GitHub refused to mint a JIT config. The runner only ever sees

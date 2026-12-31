@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: LicenseRef-DSL-1.0
+// Deferred Source License (DSL)
+// Pacer, Copyright (c) 2026 YouSysAdmin
+
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/yousysadmin/pacer/internal/core/env"
+	"github.com/yousysadmin/pacer/internal/core/ghapp"
+	jobstore "github.com/yousysadmin/pacer/internal/domain/job"
+	"github.com/yousysadmin/pacer/internal/models/audit"
+	"github.com/yousysadmin/pacer/internal/models/instance"
+	jobmodel "github.com/yousysadmin/pacer/internal/models/job"
+	"github.com/yousysadmin/pacer/internal/testutil/runtimeutil"
+)
+
+type fakeGH struct {
+	body  string
+	err   error
+	calls int
+}
+
+func (f *fakeGH) WorkflowJob(context.Context, int64, string, string, int64) ([]byte, error) {
+	f.calls++
+	return []byte(f.body), f.err
+}
+
+// seedOrphan leaves job-B running with no runner recorded, on an
+// instance that ended endedAgo in the past.
+func seedOrphan(t *testing.T, endedAgo time.Duration) *env.Runtime {
+	t.Helper()
+	rt := runtimeutil.NewRuntime(t, &env.Config{})
+	seedCrossedPair(t, rt)
+	ctx := t.Context()
+	if _, err := rt.DB.DB().ExecContext(ctx, `UPDATE jobs SET runner_instance_id = NULL WHERE id = 'job-B'`); err != nil {
+		t.Fatalf("clear runner: %v", err)
+	}
+	if err := rt.Store.Job.MarkCompleted(ctx, "job-A", time.Now()); err != nil {
+		t.Fatalf("MarkCompleted: %v", err)
+	}
+	for _, id := range []string{"i-aaa", "i-bbb"} {
+		if err := rt.Store.Instance.UpdateState(ctx, id, instance.StateTerminated, time.Now().Add(-endedAgo)); err != nil {
+			t.Fatalf("UpdateState: %v", err)
+		}
+	}
+	return rt
+}
+
+func getJob(t *testing.T, rt *env.Runtime, id string) *jobmodel.Job {
+	t.Helper()
+	j, err := rt.Store.Job.Get(t.Context(), id)
+	if err != nil || j == nil {
+		t.Fatalf("Job.Get %s: %v", id, err)
+	}
+	return j
+}
+
+// Driven through Tick with no instance alive, the state a stranded
+// pool ends up in.
+func TestOrphan_QueuedOnGitHub_IsRequeuedAndClaimable(t *testing.T) {
+	rt := seedOrphan(t, 10*time.Minute)
+	r := &Reaper{Runtime: rt, gh: &fakeGH{body: `{"status":"queued","runner_name":null}`}}
+	if _, err := r.Tick(t.Context()); err != nil {
+		t.Fatalf("Tick: %v", err)
+	}
+	j := getJob(t, rt, "job-B")
+	if j.Status != jobmodel.StatusQueued || j.InstanceID != "" || j.CallbackTokenHash != "" ||
+		j.ClaimedAt != nil || j.StartedAt != nil || j.Attempts != 1 {
+		t.Fatalf("not cleanly requeued: %+v", j)
+	}
+	entries, _ := rt.Store.Audit.List(t.Context(), audit.ListFilter{Action: audit.ActionJobRequeued})
+	if len(entries) != 1 {
+		t.Fatalf("want 1 requeue audit row, got %d", len(entries))
+	}
+	got, err := rt.Store.Job.Claim(t.Context(), time.Now())
+	if err != nil || got == nil || got.ID != "job-B" {
+		t.Fatalf("requeued job must be claimable, got %v %v", got, err)
+	}
+}
+
+func TestOrphan_FollowsGitHub(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		gh     fakeGH
+		status jobmodel.Status
+		runner string
+	}{
+		{"cancelled", fakeGH{body: `{"status":"completed","conclusion":"cancelled"}`}, jobmodel.StatusCancelled, ""},
+		{"succeeded", fakeGH{body: `{"status":"completed","conclusion":"success"}`}, jobmodel.StatusCompleted, ""},
+		{"in progress", fakeGH{body: `{"status":"in_progress","runner_name":"ghr-i-ccc"}`}, jobmodel.StatusRunning, "i-ccc"},
+		{"foreign runner", fakeGH{body: `{"status":"in_progress","runner_name":"other"}`}, jobmodel.StatusRunning, ""},
+		{"deleted", fakeGH{err: &ghapp.APIError{StatusCode: 404, Status: "404 Not Found"}}, jobmodel.StatusFailed, ""},
+		{"github down", fakeGH{err: &ghapp.APIError{StatusCode: 503}}, jobmodel.StatusRunning, ""},
+		{"bad body", fakeGH{body: `<html>`}, jobmodel.StatusRunning, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := seedOrphan(t, 10*time.Minute)
+			(&Reaper{Runtime: rt, gh: &tc.gh}).recoverOrphans(t.Context(), time.Now())
+			j := getJob(t, rt, "job-B")
+			if j.Status != tc.status || j.RunnerInstanceID != tc.runner {
+				t.Fatalf("want %s on %q, got %s on %q", tc.status, tc.runner, j.Status, j.RunnerInstanceID)
+			}
+		})
+	}
+}
+
+func TestOrphan_WaitsOutTheGracePeriod(t *testing.T) {
+	rt := seedOrphan(t, 10*time.Second)
+	gh := &fakeGH{body: `{"status":"queued"}`}
+	(&Reaper{Runtime: rt, gh: gh}).recoverOrphans(t.Context(), time.Now())
+	if gh.calls != 0 || getJob(t, rt, "job-B").Status != jobmodel.StatusRunning {
+		t.Fatalf("job touched inside the grace period (calls=%d)", gh.calls)
+	}
+}
+
+func TestOrphan_GivesUpAfterMaxAttempts(t *testing.T) {
+	rt := seedOrphan(t, 10*time.Minute)
+	if _, err := rt.DB.DB().ExecContext(t.Context(),
+		`UPDATE jobs SET attempts = ? WHERE id = 'job-B'`, MaxSpawnAttempts-1); err != nil {
+		t.Fatalf("set attempts: %v", err)
+	}
+	(&Reaper{Runtime: rt, gh: &fakeGH{body: `{"status":"queued"}`}}).recoverOrphans(t.Context(), time.Now())
+	if j := getJob(t, rt, "job-B"); j.Status != jobmodel.StatusFailed || j.FailureStage != "orphaned" {
+		t.Fatalf("want failed/orphaned, got %s/%s", j.Status, j.FailureStage)
+	}
+}
+
+func TestRequeueOrphaned_LosesToAWebhook(t *testing.T) {
+	rt := seedOrphan(t, 10*time.Minute)
+	if err := rt.Store.Job.BindRunnerInstance(t.Context(), "job-B", "i-ccc"); err != nil {
+		t.Fatalf("BindRunnerInstance: %v", err)
+	}
+	err := rt.Store.Job.RequeueOrphaned(t.Context(), "job-B", "i-bbb")
+	if !errors.Is(err, jobstore.ErrStatusConflict) {
+		t.Fatalf("want ErrStatusConflict, got %v", err)
+	}
+	if getJob(t, rt, "job-B").Status != jobmodel.StatusRunning {
+		t.Fatal("job with a runner was requeued")
+	}
+}
+
+// A host that dies before GitHub gave it anything must not fail the
+// job it was launched for, whichever way it ends.
+func TestDeadHost_SparesAJobThatNeverRan(t *testing.T) {
+	for _, reap := range []bool{false, true} {
+		rt := seedOrphan(t, 0)
+		if err := rt.Store.Instance.UpdateState(t.Context(), "i-bbb", instance.StateRunning, time.Now()); err != nil {
+			t.Fatalf("UpdateState: %v", err)
+		}
+		r := &Reaper{Runtime: rt, gh: &fakeGH{}}
+		inst := mustGetInstance(t, rt, "i-bbb")
+		if reap {
+			inst.LaunchedAt = time.Now().Add(-3 * time.Hour)
+			if err := r.reapVia(t.Context(), &stubEC2{}, inst); err != nil {
+				t.Fatalf("reapVia: %v", err)
+			}
+		} else {
+			r.markLost(t.Context(), inst, deadState{StateName: "terminated"})
+		}
+		if j := getJob(t, rt, "job-B"); j.Status != jobmodel.StatusRunning {
+			t.Fatalf("reap=%v: want job left for the sweep, got %q", reap, j.Status)
+		}
+	}
+}

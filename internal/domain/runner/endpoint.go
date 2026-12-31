@@ -26,6 +26,7 @@ import (
 	jobstore "github.com/yousysadmin/pacer/internal/domain/job"
 	"github.com/yousysadmin/pacer/internal/domain/pool"
 	"github.com/yousysadmin/pacer/internal/models/audit"
+	instancemodel "github.com/yousysadmin/pacer/internal/models/instance"
 	"github.com/yousysadmin/pacer/internal/models/job"
 	projectmodel "github.com/yousysadmin/pacer/internal/models/project"
 )
@@ -137,7 +138,8 @@ const (
 // Defense in depth:
 //   - Bearer token verified constant-time against Runtime.BootstrapAPIToken.
 //     Blocks all external attackers without the token.
-//   - jobs.instance_id must match a row in status=claimed.
+//   - jobs.instance_id must match a row in status=claimed, or one
+//     GitHub ran elsewhere while another job still needs a runner.
 //   - claimed_at must be within bootstrapTTL of now (15 min).
 //   - bootstrap_token column must be non-NULL. Atomic read-and-clear
 //     makes this single-use: a concurrent second call lands on the
@@ -216,7 +218,8 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if j == nil {
 		return nil // response already written by authenticate
 	}
-	if j.Status != job.StatusClaimed {
+	displaced := isDisplaced(j)
+	if j.Status != job.StatusClaimed && !displaced {
 		return response.BadRequest(c, fmt.Sprintf("job in status %q, expected claimed", j.Status))
 	}
 	// Bind the caller to the instance the orchestrator actually
@@ -230,6 +233,18 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 		slog.Warn("runner.register: instance_id mismatch",
 			"job_id", j.ID, "want", j.InstanceID, "got", in.InstanceID, "client_ip", c.IP())
 		return response.Unauthorized(c, "instance_id does not match job")
+	}
+
+	// A displaced job's status no longer guards against a second
+	// registration, so the instance row has to.
+	if displaced {
+		inst, err := h.Runtime.Store.Instance.Get(c.UserContext(), in.InstanceID)
+		if err != nil {
+			return response.Internal(c, err)
+		}
+		if inst == nil || inst.State != instancemodel.StateStarting {
+			return response.Conflict(c, "instance already registered or gone")
+		}
 	}
 
 	// Look up project + pool to derive runner labels.
@@ -251,7 +266,7 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 		return response.Internal(c, fmt.Errorf("pool %s missing for job %s", j.PoolID, j.ID))
 	}
 
-	runnerName := "ghr-" + in.InstanceID
+	runnerName := job.RunnerNamePrefix + in.InstanceID
 
 	// Org-scoped projects: drop the <owner>-<repo> narrowing label so
 	// the runner can claim any matching job in the org / runner-group.
@@ -280,11 +295,23 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	if err := h.Runtime.Store.Instance.StampRegistration(c.UserContext(), in.InstanceID, in.InstanceType, in.AZ, ghRunnerID, now); err != nil {
 		return response.Internal(c, err)
 	}
-	if err := h.Runtime.Store.Job.MarkRunning(c.UserContext(), j.ID, in.InstanceID, now); err != nil {
+	// A displaced job already has its status from GitHub.
+	if !displaced {
+		err := h.Runtime.Store.Job.MarkRunning(c.UserContext(), j.ID, in.InstanceID, now)
 		if errors.Is(err, jobstore.ErrStatusConflict) {
-			return response.Conflict(c, "job already started")
+			// The job may have been displaced while the JIT config was
+			// being minted. The runner is still good for another job.
+			cur, getErr := h.Runtime.Store.Job.Get(c.UserContext(), j.ID)
+			if getErr != nil {
+				return response.Internal(c, getErr)
+			}
+			if cur == nil || !isDisplaced(cur) {
+				return response.Conflict(c, "job already started")
+			}
+			displaced = true
+		} else if err != nil {
+			return response.Internal(c, err)
 		}
-		return response.Internal(c, err)
 	}
 	if err := h.Runtime.Store.Audit.Put(c.UserContext(), &audit.Entry{
 		ID:         uuid.New().String(),
@@ -292,10 +319,11 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 		TargetType: "instance",
 		TargetID:   in.InstanceID,
 		Detail: audit.Detail(map[string]any{
-			"job_id": j.ID,
-			"pool":   pl.Name,
-			"type":   in.InstanceType,
-			"az":     in.AZ,
+			"job_id":    j.ID,
+			"pool":      pl.Name,
+			"type":      in.InstanceType,
+			"az":        in.AZ,
+			"displaced": displaced,
 		}),
 		ClientIP:   c.IP(),
 		OccurredAt: now,
@@ -307,8 +335,15 @@ func (h *Handler) Register(c *fiber.Ctx) error {
 	}
 
 	slog.Info("runner registered", "job_id", j.ID, "instance_id", in.InstanceID,
-		"type", in.InstanceType, "pool", pl.Name)
+		"type", in.InstanceType, "pool", pl.Name, "displaced", displaced)
 	return response.Success(c, fiber.Map{"jit_config": jitConfig})
+}
+
+// isDisplaced reports whether GitHub gave the job to a runner other
+// than the instance launched for it. That instance then registers as
+// spare capacity for whichever job lost its own machine.
+func isDisplaced(j *job.Job) bool {
+	return j.RunnerInstanceID != "" && j.RunnerInstanceID != j.InstanceID
 }
 
 // failureMessage is the one-line summary shown beside the stage in

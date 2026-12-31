@@ -127,8 +127,17 @@ type JobStore interface {
 	// ConsumeBootstrap atomically reads-and-clears the cached
 	// bootstrap token for the job stamped with this instance_id.
 	// Returns ErrBootstrapUnavailable when no valid row matches
-	// (already consumed, stale, missing, or not in claimed state).
+	// (already consumed, stale, missing, or no job left for the
+	// instance to serve).
 	ConsumeBootstrap(ctx context.Context, instanceID string, ttl time.Duration, now time.Time) (token, jobID string, err error)
+	// ListOrphaned returns in-flight jobs without a runner whose
+	// launched instance ended before cutoff.
+	ListOrphaned(ctx context.Context, cutoff time.Time, limit int) ([]*job.Job, error)
+	// RequeueOrphaned puts such a job back in the queue. Returns
+	// ErrStatusConflict when it stopped being an orphan meanwhile.
+	RequeueOrphaned(ctx context.Context, id, instanceID string) error
+	// MarkConcluded finalizes a job from GitHub's conclusion string.
+	MarkConcluded(ctx context.Context, id, conclusion string, now time.Time) error
 	// UpdatePayload overwrites jobs.payload with a newer webhook body.
 	// Used so the in_progress / completed workflow_job payloads - which
 	// carry the populated steps[] array - replace the queued-action

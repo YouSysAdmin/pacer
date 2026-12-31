@@ -53,15 +53,22 @@ type Reaper struct {
 	// side effects (TerminateInstances, audit rows, GitHub runner
 	// deletes) and race their Health verdicts.
 	mu sync.Mutex
+	// gh answers what GitHub thinks of a job. nil disables the orphan
+	// sweep, and dead hosts then fail their job directly.
+	gh workflowJobFetcher
 }
 
 func NewReaper(rt *env.Runtime) *Reaper {
-	return &Reaper{Runtime: rt}
+	r := &Reaper{Runtime: rt}
+	if rt.GHApp != nil {
+		r.gh = rt.GHApp
+	}
+	return r
 }
 
 // Run sweeps every ReapInterval until ctx is cancelled.
 //
-// Each tick does two things, in this order:
+// Each tick does three things, in this order:
 //
 //  1. EC2-side health check: ask AWS for the live state of every
 //     instance the DB still considers alive. Any instance AWS reports
@@ -78,6 +85,8 @@ func NewReaper(rt *env.Runtime) *Reaper {
 //     look up its pool's max_runtime_minutes. Past cutoff, hard-kill
 //     via TerminateInstances and mark the job reaped. Covers the
 //     stuck-but-alive case (runner hung, workflow looping forever).
+//
+//  3. Orphaned jobs: see recoverOrphans.
 //
 // Crashed-runner / orphan handling (instance up but never registered)
 // is covered by the same age check - starting-state rows with no
@@ -140,6 +149,10 @@ func safeTick(rt *env.Runtime, component string, do func() error) (err error) {
 // any fatal error (today only ListAlive can fatal-error, per-instance
 // errors are logged and the sweep continues).
 func (r *Reaper) doTick(ctx context.Context) (int, error) {
+	// Deferred so it also runs when no instance is alive, which is
+	// when orphaned jobs matter most.
+	defer r.recoverOrphans(ctx, time.Now().UTC())
+
 	insts, err := r.Runtime.Store.Instance.ListAlive(ctx)
 	if err != nil {
 		slog.Error("reaper: list alive failed", "err", err)
@@ -388,7 +401,7 @@ func (r *Reaper) markLost(ctx context.Context, i *instance.Instance, d deadState
 	}
 
 	j := r.jobOnInstance(ctx, i)
-	if j != nil && jobInFlight(j.Status) {
+	if j != nil && jobInFlight(j.Status) && !r.leaveToOrphanSweep(j) {
 		msg := lostReasonMessage(d)
 		if err := r.Runtime.Store.Job.MarkFailed(ctx, j.ID, "ec2", msg, now); err != nil {
 			slog.Error("reaper: mark job failed write failed", "job_id", j.ID, "err", err)
@@ -576,6 +589,9 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 	// termination above stands on its own.
 	if j == nil {
 		slog.Warn("reaper: instance terminated with no job to reap", "instance_id", i.ID)
+	} else if r.leaveToOrphanSweep(j) {
+		slog.Info("reaper: job never got a runner, leaving it to the orphan sweep",
+			"instance_id", i.ID, "job_id", j.ID)
 	} else if err := r.Runtime.Store.Job.MarkReaped(ctx, j.ID, now); err != nil {
 		// A job the webhook already finalized keeps its status. The
 		// instance row and cost are still updated below.

@@ -248,9 +248,14 @@ func (s *Store) BindRunnerInstance(ctx context.Context, id, instanceID string) e
 //
 //   - no job exists with this instance_id, OR
 //   - the job is no longer in status 'claimed' (already registered,
-//     failed, or reaped), OR
+//     failed, or reaped) and was not displaced, OR
 //   - claimed_at is older than ttl (stale spawn), OR
 //   - bootstrap_token is NULL (already consumed - single-use).
+//
+// A displaced instance is one whose job GitHub gave to another runner
+// while it was booting. It still gets its token as long as a job it
+// could serve is waiting for a runner, because that job's own machine
+// is the one that got taken.
 //
 // Single-use is enforced by the UPDATE clearing bootstrap_token. A
 // concurrent second call will find NULL and return ErrBootstrapUnavailable.
@@ -264,13 +269,28 @@ func (s *Store) ConsumeBootstrap(ctx context.Context, instanceID string, ttl tim
 
 	cutoff := now.Add(-ttl)
 	row := tx.QueryRowContext(ctx, `
-        SELECT id, bootstrap_token
-        FROM jobs
-        WHERE instance_id = ?
-          AND status = 'claimed'
-          AND bootstrap_token IS NOT NULL
-          AND claimed_at IS NOT NULL
-          AND claimed_at >= ?
+        SELECT j.id, j.bootstrap_token
+        FROM jobs j
+        WHERE j.instance_id = ?
+          AND j.bootstrap_token IS NOT NULL
+          AND j.claimed_at IS NOT NULL
+          AND j.claimed_at >= ?
+          AND (
+              (j.status = 'claimed' AND j.runner_instance_id IS NULL)
+              OR (
+                  j.runner_instance_id <> j.instance_id
+                  AND EXISTS (
+                      SELECT 1
+                      FROM jobs w
+                      JOIN projects pr ON pr.id = w.project_id
+                      WHERE w.id <> j.id
+                        AND w.pool_id = j.pool_id
+                        AND w.status IN ('claimed','starting','running')
+                        AND w.runner_instance_id IS NULL
+                        AND (pr.scope = 'org' OR w.repo_full_name = j.repo_full_name)
+                  )
+              )
+          )
     `, instanceID, cutoff)
 	var (
 		id   string
@@ -393,6 +413,18 @@ func (s *Store) MarkCancelled(ctx context.Context, id, stage, message string, no
 		stage, message, now, now, id)
 }
 
+// MarkConcluded finalizes a job from GitHub's workflow_job conclusion.
+func (s *Store) MarkConcluded(ctx context.Context, id, conclusion string, now time.Time) error {
+	switch conclusion {
+	case "cancelled":
+		return s.MarkCancelled(ctx, id, "github", "conclusion=cancelled", now)
+	case "failure", "timed_out":
+		return s.MarkFailed(ctx, id, "github", "conclusion="+conclusion, now)
+	default:
+		return s.MarkCompleted(ctx, id, now)
+	}
+}
+
 // MarkFailedWithLog is the runner-bootstrap-error variant: the
 // spawned instance posts the captured stdout/stderr to
 // /api/runner/error and the handler routes here so the operator can
@@ -493,6 +525,60 @@ func (s *Store) Reschedule(ctx context.Context, id string, attempts int, nextRet
         WHERE id = ?
     `, attempts, nextRetryAt, id)
 	return err
+}
+
+// ListOrphaned returns in-flight jobs no runner is known to have taken
+// whose launched instance ended before cutoff, oldest first.
+//
+// The usual cause is GitHub giving another job to that instance. Such
+// a row still holds a concurrency slot, and nothing else revisits it.
+func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) ([]*jobmodel.Job, error) {
+	rows, err := s.db.QueryContext(ctx, jobListSelect+`
+        WHERE status IN ('claimed','starting','running')
+          AND runner_instance_id IS NULL
+          AND EXISTS (
+              SELECT 1 FROM instances i
+              WHERE i.id = jobs.instance_id
+                AND i.state IN ('terminated','reaped')
+                AND i.terminated_at <= ?
+          )
+        ORDER BY queued_at ASC
+        LIMIT ?`, dbutil.UTC(cutoff), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*jobmodel.Job
+	for rows.Next() {
+		j, err := scanJobRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// RequeueOrphaned puts a job from ListOrphaned back in the queue and
+// bumps its attempts. The WHERE clause repeats the orphan conditions,
+// so a webhook that lands in between wins and the caller gets
+// ErrStatusConflict.
+func (s *Store) RequeueOrphaned(ctx context.Context, id, instanceID string) error {
+	return s.execTransition(ctx, id, `
+        UPDATE jobs
+        SET status = 'queued',
+            instance_id = NULL,
+            callback_token_hash = NULL,
+            bootstrap_token = NULL,
+            claimed_at = NULL,
+            started_at = NULL,
+            next_retry_at = NULL,
+            attempts = attempts + 1
+        WHERE id = ?
+          AND instance_id = ?
+          AND runner_instance_id IS NULL
+          AND status IN ('claimed','starting','running')
+    `, id, instanceID)
 }
 
 // List returns jobs filtered by Status / ProjectID / PoolID / Repo,

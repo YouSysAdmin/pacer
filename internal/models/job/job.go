@@ -21,6 +21,10 @@ const (
 	StatusReaped    Status = "reaped"    // sweeper terminated a stuck instance after timeout
 )
 
+// RunnerNamePrefix plus an instance ID is the GitHub runner name. It
+// is the link from workflow_job.runner_name back to the instance.
+const RunnerNamePrefix = "ghr-"
+
 type Job struct {
 	ID             string `json:"id"`
 	GHJobID        int64  `json:"gh_job_id"`

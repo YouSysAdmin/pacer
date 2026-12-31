@@ -302,7 +302,7 @@ func (h *Handler) routeProject(ctx context.Context, p *workflowJobPayload) (*pro
 // runnerNamePrefix is what runner/endpoint.go::Register mints runner
 // names with. It is the link back from GitHub's runner_name to the
 // instance the runner is on.
-const runnerNamePrefix = "ghr-"
+const runnerNamePrefix = job.RunnerNamePrefix
 
 // reconcileRunner corrects the job's instance binding from the runner
 // GitHub says took the job.
@@ -424,16 +424,7 @@ func (h *Handler) markCompleted(ctx context.Context, c *fiber.Ctx, p *workflowJo
 		slog.Warn("webhook.completed: payload refresh failed", "job_id", j.ID, "err", err)
 	}
 	now := time.Now().UTC()
-	var markErr error
-	switch p.WorkflowJob.Conclusion {
-	case "cancelled":
-		markErr = h.Runtime.Store.Job.MarkCancelled(ctx, j.ID, "github", "conclusion=cancelled", now)
-	case "failure", "timed_out":
-		markErr = h.Runtime.Store.Job.MarkFailed(ctx, j.ID, "github", "conclusion="+p.WorkflowJob.Conclusion, now)
-	default:
-		markErr = h.Runtime.Store.Job.MarkCompleted(ctx, j.ID, now)
-	}
-	if markErr != nil {
+	if markErr := h.Runtime.Store.Job.MarkConcluded(ctx, j.ID, p.WorkflowJob.Conclusion, now); markErr != nil {
 		// A redelivery after the reaper or orchestrator finalized the
 		// row must not rewrite status or cost. Ack so GitHub stops.
 		if errors.Is(markErr, jobstore.ErrStatusConflict) {
