@@ -137,6 +137,25 @@ func (s *Store) UpdateState(ctx context.Context, id string, state instancemodel.
 	return err
 }
 
+// MarkEnded records that the instance itself reported its end, and
+// reports whether this call did it. A repeated report changes nothing,
+// so replaying the callback cannot move terminated_at.
+//
+// The machine's word is not proof: the reaper checks EC2 later.
+func (s *Store) MarkEnded(ctx context.Context, id string, now time.Time) (bool, error) {
+	now = dbutil.UTC(now)
+	res, err := s.db.ExecContext(ctx, `
+        UPDATE instances SET state = 'terminated', terminated_at = ?, last_seen_at = ?
+        WHERE id = ? AND state IN ('starting','running')`, now, now, id)
+	if err != nil {
+		return false, err
+	}
+
+	n, err := res.RowsAffected()
+
+	return n > 0, err
+}
+
 // GetByJobID returns the instance SPAWNED for a job, which is not
 // necessarily the one that ran it - instances.job_id records the
 // launch pairing and never moves, while jobs.instance_id follows

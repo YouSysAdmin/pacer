@@ -5,6 +5,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,10 @@ const (
 	// runner to pick the job up, before a new machine is paid for.
 	orphanGrace = 2 * time.Minute
 
+	// orphanGiveUp is how long after its host ended a job may stay
+	// unsettled before it is failed to free its concurrency slot.
+	orphanGiveUp = time.Hour
+
 	// orphanBatch bounds the GitHub calls one sweep can make.
 	orphanBatch = 20
 
@@ -48,9 +53,10 @@ func (r *Reaper) leaveToOrphanSweep(j *jobmodel.Job) bool {
 	return r.gh != nil && j.RunnerInstanceID == ""
 }
 
-// recoverOrphans settles jobs whose instance ended without a runner
-// ever being recorded for them. GitHub decides the outcome: a job it
-// still has queued goes back in our queue, anything else is synced.
+// recoverOrphans settles in-flight jobs whose host ended. GitHub
+// decides the outcome: a job it still has queued goes back in our
+// queue, anything else is synced. When GitHub gives no final answer
+// within orphanGiveUp the job is failed.
 func (r *Reaper) recoverOrphans(ctx context.Context, now time.Time) {
 	if r.gh == nil {
 		return
@@ -92,8 +98,14 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 
 	raw, err := r.gh.WorkflowJob(fetchCtx, j.InstallationID, owner, name, j.GHJobID)
 	if err != nil {
-		if apiErr, ok := errors.AsType[*ghapp.APIError](err); ok && apiErr.StatusCode == http.StatusNotFound {
+		apiErr, ok := errors.AsType[*ghapp.APIError](err)
+		if ok && apiErr.StatusCode == http.StatusNotFound {
 			return r.failOrphan(ctx, j, "job no longer exists on GitHub", now)
+		}
+
+		// An outage passes, a revoked installation does not.
+		if ok && !apiErr.Temporary() {
+			return r.waitOrGiveUp(ctx, j, "GitHub refuses access to the job: "+apiErr.Error(), now)
 		}
 
 		return err
@@ -110,8 +122,14 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 		return fmt.Errorf("decode workflow job: %w", err)
 	}
 
+	hadRunner := j.RunnerInstanceID != ""
 	switch gh.Status {
 	case "queued":
+		// Requeueing a job that already ran could run it twice.
+		if hadRunner {
+			return r.waitOrGiveUp(ctx, j, "the runner ended and GitHub still has the job queued", now)
+		}
+
 		return r.requeueOrphan(ctx, j)
 	case "completed":
 		finished := gh.CompletedAt
@@ -130,6 +148,10 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 
 		return nil
 	case "in_progress":
+		if hadRunner {
+			return r.waitOrGiveUp(ctx, j, "the runner ended and GitHub still has the job in progress", now)
+		}
+
 		// The webhook naming the runner was lost.
 		instID, ok := strings.CutPrefix(gh.RunnerName, jobmodel.RunnerNamePrefix)
 		if !ok || instID == "" {
@@ -140,6 +162,24 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 	default:
 		return fmt.Errorf("unexpected workflow job status %q", gh.Status)
 	}
+}
+
+// waitOrGiveUp leaves the job for the next sweep until its host has
+// been gone for orphanGiveUp, then fails it with reason.
+func (r *Reaper) waitOrGiveUp(ctx context.Context, j *jobmodel.Job, reason string, now time.Time) error {
+	hostID := cmp.Or(j.RunnerInstanceID, j.InstanceID)
+	host, err := r.Runtime.Store.Instance.Get(ctx, hostID)
+	if err != nil {
+		return err
+	}
+
+	if host == nil || host.TerminatedAt == nil || now.Sub(*host.TerminatedAt) < orphanGiveUp {
+		slog.Info("reaper: orphaned job not settled yet", "job_id", j.ID, "instance_id", hostID, "reason", reason)
+
+		return nil
+	}
+
+	return r.failOrphan(ctx, j, reason, now)
 }
 
 // requeueOrphan sends the job back for a new instance. Attempts are

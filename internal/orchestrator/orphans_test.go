@@ -217,3 +217,63 @@ func TestOrphan_SettledLateIsNotBilledUntilNow(t *testing.T) {
 		})
 	}
 }
+
+// seedLostWebhook leaves job-B running on i-aaa, which ended endedAgo
+// in the past, with no completed webhook.
+func seedLostWebhook(t *testing.T, endedAgo time.Duration) *env.Runtime {
+	t.Helper()
+	rt := runtimeutil.NewRuntime(t, &env.Config{})
+	seedCrossedPair(t, rt)
+	if err := rt.Store.Instance.UpdateState(t.Context(), "i-aaa", instance.StateTerminated, time.Now().Add(-endedAgo)); err != nil {
+		t.Fatal(err)
+	}
+
+	return rt
+}
+
+func TestOrphan_WithRunner_IsSettled(t *testing.T) {
+	const short, long = 10 * time.Minute, 2 * time.Hour
+	gone := &ghapp.APIError{StatusCode: 403, Status: "403 Forbidden"}
+	for _, tc := range []struct {
+		name  string
+		ended time.Duration
+		gh    fakeGH
+		want  jobmodel.Status
+	}{
+		{"succeeded", short, fakeGH{body: `{"status":"completed","conclusion":"success"}`}, jobmodel.StatusCompleted},
+		{"repo deleted", short, fakeGH{err: &ghapp.APIError{StatusCode: 404}}, jobmodel.StatusFailed},
+		{"in progress, recent", short, fakeGH{body: `{"status":"in_progress","runner_name":"ghr-i-aaa"}`}, jobmodel.StatusRunning},
+		{"in progress, old", long, fakeGH{body: `{"status":"in_progress","runner_name":"ghr-i-aaa"}`}, jobmodel.StatusFailed},
+		{"queued is never rerun", short, fakeGH{body: `{"status":"queued"}`}, jobmodel.StatusRunning},
+		{"queued, old", long, fakeGH{body: `{"status":"queued"}`}, jobmodel.StatusFailed},
+		{"access lost, recent", short, fakeGH{err: gone}, jobmodel.StatusRunning},
+		{"access lost, old", long, fakeGH{err: gone}, jobmodel.StatusFailed},
+		{"github down, old", long, fakeGH{err: &ghapp.APIError{StatusCode: 503}}, jobmodel.StatusRunning},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := seedLostWebhook(t, tc.ended)
+			(&Reaper{Runtime: rt, gh: &tc.gh}).recoverOrphans(t.Context(), time.Now())
+			if tc.gh.calls != 1 {
+				t.Errorf("want GitHub asked about job-B only, got %d calls", tc.gh.calls)
+			}
+
+			if j := getJob(t, rt, "job-B"); j.Status != tc.want {
+				t.Errorf("job-B: want %s, got %s (%s)", tc.want, j.Status, j.FailureMessage)
+			}
+
+			// job-A was launched on i-aaa but runs on i-bbb, still alive.
+			if j := getJob(t, rt, "job-A"); j.Status != jobmodel.StatusRunning {
+				t.Errorf("job-A must be left alone, got %s", j.Status)
+			}
+		})
+	}
+}
+
+func TestOrphan_LostAccessWithoutRunnerIsGivenUp(t *testing.T) {
+	rt := seedOrphan(t, 2*time.Hour)
+	gh := &fakeGH{err: &ghapp.APIError{StatusCode: 403, Status: "403 Forbidden"}}
+	(&Reaper{Runtime: rt, gh: gh}).recoverOrphans(t.Context(), time.Now())
+	if j := getJob(t, rt, "job-B"); j.Status != jobmodel.StatusFailed || j.FailureStage != "orphaned" {
+		t.Fatalf("want failed/orphaned, got %s/%s", j.Status, j.FailureStage)
+	}
+}

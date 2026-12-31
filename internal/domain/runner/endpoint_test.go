@@ -449,3 +449,36 @@ func TestSplitRepoFullName(t *testing.T) {
 		}
 	}
 }
+
+func TestRunner_Complete_ReplayChangesNothing(t *testing.T) {
+	h := newHarness(t)
+	seedProjectAndPool(t, h.rt)
+	tok := seedClaimedJob(t, h.rt, "j-1", "i-1")
+	setJobStatus(t, h.rt, "j-1", jobmodel.StatusRunning)
+
+	var first time.Time
+	for n := range 3 {
+		resp := h.postJSON(t, "/api/runner/complete", map[string]any{
+			"job_id": "j-1", "callback_token": tok, "exit_code": 0,
+		})
+		if resp.StatusCode != 204 {
+			t.Fatalf("call %d: want 204, got %d", n, resp.StatusCode)
+		}
+
+		inst, err := h.rt.Store.Instance.Get(t.Context(), "i-1")
+		if err != nil || inst == nil || inst.TerminatedAt == nil {
+			t.Fatalf("instance: %v %v", inst, err)
+		}
+
+		if n == 0 {
+			first = *inst.TerminatedAt
+		} else if !inst.TerminatedAt.Equal(first) {
+			t.Fatal("a replay moved terminated_at")
+		}
+	}
+
+	entries, _ := h.rt.Store.Audit.List(t.Context(), auditmodel.ListFilter{Action: auditmodel.ActionInstanceTerminated})
+	if len(entries) != 1 {
+		t.Fatalf("want 1 audit row, got %d", len(entries))
+	}
+}

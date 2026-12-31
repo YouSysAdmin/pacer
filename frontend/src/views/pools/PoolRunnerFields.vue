@@ -70,7 +70,7 @@ const { form, hintFor, clearError } = usePoolDraft()
 
   <FormField
     label="Extra user-data"
-    hint="Appended after the runner shutdown."
+    hint="Runs after the runner exits. A host still up 15 minutes later is terminated."
     :error="hintFor('user_data_extra')"
   >
     <textarea

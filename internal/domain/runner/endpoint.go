@@ -505,9 +505,13 @@ func (h *Handler) Complete(c *fiber.Ctx) error {
 	now := time.Now().UTC()
 	instanceID := h.callerInstance(j)
 	if instanceID != "" {
-		if err := h.Runtime.Store.Instance.UpdateState(c.UserContext(), instanceID, "terminated", now); err != nil {
+		ended, err := h.Runtime.Store.Instance.MarkEnded(c.UserContext(), instanceID, now)
+		if err != nil {
 			slog.Warn("runner.complete: instance update failed",
 				"job_id", j.ID, "instance_id", instanceID, "err", err)
+		} else if !ended {
+			// A replay. The first report already did all of this.
+			return response.NoContent(c)
 		}
 
 		// Refine the cost estimate with the actual billable window
@@ -643,7 +647,7 @@ func (h *Handler) Error(c *fiber.Ctx) error {
 	}
 
 	if instanceID := h.callerInstance(j); instanceID != "" {
-		if err := h.Runtime.Store.Instance.UpdateState(c.UserContext(), instanceID, "terminated", now); err != nil {
+		if _, err := h.Runtime.Store.Instance.MarkEnded(c.UserContext(), instanceID, now); err != nil {
 			slog.Warn("runner.error: instance update failed",
 				"job_id", j.ID, "instance_id", instanceID, "err", err)
 		}

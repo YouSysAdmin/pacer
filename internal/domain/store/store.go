@@ -227,6 +227,10 @@ type InstanceStore interface {
 	Put(ctx context.Context, i *instance.Instance) error
 	Get(ctx context.Context, id string) (*instance.Instance, error)
 	UpdateState(ctx context.Context, id string, state instance.State, now time.Time) error
+
+	// MarkEnded records an end the instance reported about itself.
+	// False means the row had already ended.
+	MarkEnded(ctx context.Context, id string, now time.Time) (bool, error)
 	StampRegistration(ctx context.Context, id, instanceType, az string, ghRunnerID int64, now time.Time) error
 
 	// Touch is the reaper heartbeat: bumps last_seen_at on every

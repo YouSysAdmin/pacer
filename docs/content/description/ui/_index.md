@@ -120,7 +120,7 @@ The pool editor is where most operator complexity lives:
 - **Spawn method** — `fleet` uses `CreateFleet` over every (instance_type x subnet) combo (AWS picks). `run_instances` is a serial fallback that only uses the first subnet.
 - **Spot** — toggles spot pricing. Capacity-aware retry (30s/60s/120s/240s/300s) handles `InsufficientInstanceCapacity` and friends transparently.
 - **Use on-demand when there is no spot capacity** — off by default, shown for spot pools. After two failed spot attempts (about 90 s) every retry tries spot first and, if there is still none, launches on-demand at full price in the same attempt. The job detail and the cost estimate use the market that was actually launched, and the audit entry `instance.launched` carries `spot_fallback: true`.
-- **Max runtime** — instances exceeding this are terminated by the reaper (default 60 minutes). EBS volumes go with them — `InstanceInitiatedShutdownBehavior=terminate` is set on the LT.
+- **Max runtime** — instances exceeding this are terminated by the reaper (default 60 minutes). EBS volumes go with them — `InstanceInitiatedShutdownBehavior=terminate` is set on the LT. A host that reported its job finished but is still up 15 minutes later is terminated too, so keep a long user-data tail script under that.
 - **Extra runner labels** — appended to the auto-derived `[self-hosted, <project>, <pool>, <owner>-<repo>]` set. Sanitised to GitHub's character class.
 
 Saving a pool re-materialises the LT (creates a new version + sets it default). The LT ID is stable across pool renames.

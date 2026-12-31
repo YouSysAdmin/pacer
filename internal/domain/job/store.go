@@ -565,18 +565,19 @@ func (s *Store) Reschedule(ctx context.Context, id string, attempts int, nextRet
 	return err
 }
 
-// ListOrphaned returns in-flight jobs no runner is known to have taken
-// whose launched instance ended before cutoff, oldest first.
+// ListOrphaned returns in-flight jobs whose host ended before cutoff,
+// oldest first. The host is the runner GitHub named, or the launched
+// instance while no runner is known to have taken the job.
 //
-// The usual cause is GitHub giving another job to that instance. Such
-// a row still holds a concurrency slot, and nothing else revisits it.
+// Without a runner the usual cause is GitHub giving another job to
+// that instance. With one, the completed webhook never came. Either
+// row still holds a concurrency slot, and nothing else revisits it.
 func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) ([]*jobmodel.Job, error) {
 	rows, err := s.db.QueryContext(ctx, jobListSelect+`
         WHERE status IN ('claimed','starting','running')
-          AND runner_instance_id IS NULL
           AND EXISTS (
               SELECT 1 FROM instances i
-              WHERE i.id = jobs.instance_id
+              WHERE i.id = COALESCE(jobs.runner_instance_id, jobs.instance_id)
                 AND i.state IN ('terminated','reaped')
                 AND i.terminated_at <= ?
           )
@@ -600,10 +601,10 @@ func (s *Store) ListOrphaned(ctx context.Context, cutoff time.Time, limit int) (
 	return out, rows.Err()
 }
 
-// RequeueOrphaned puts a job from ListOrphaned back in the queue and
-// bumps its attempts. The WHERE clause repeats the orphan conditions,
-// so a webhook that lands in between wins and the caller gets
-// ErrStatusConflict.
+// RequeueOrphaned puts a job from ListOrphaned that never had a runner
+// back in the queue and bumps its attempts. The WHERE clause repeats
+// those conditions, so a webhook that lands in between wins and the
+// caller gets ErrStatusConflict.
 func (s *Store) RequeueOrphaned(ctx context.Context, id, instanceID string) error {
 	return s.execTransition(ctx, id, `
         UPDATE jobs

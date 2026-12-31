@@ -82,7 +82,8 @@ func NewReaper(rt *env.Runtime) *Reaper {
 
 // Run sweeps every ReapInterval until ctx is cancelled.
 //
-// Each tick does three things, in this order:
+// Each tick starts with killLeftovers, then does three things, in
+// this order:
 //
 //  1. EC2-side health check: ask AWS for the live state of every
 //     instance the DB still considers alive. Any instance AWS reports
@@ -171,6 +172,10 @@ func (r *Reaper) doTick(ctx context.Context) (int, error) {
 	// Deferred so it also runs when no instance is alive, which is
 	// when orphaned jobs matter most.
 	defer r.recoverOrphans(ctx, time.Now().UTC())
+
+	if r.Runtime.EC2 != nil {
+		r.killLeftovers(ctx, r.Runtime.EC2, time.Now().UTC())
+	}
 
 	insts, err := r.Runtime.Store.Instance.ListAlive(ctx)
 	if err != nil {
