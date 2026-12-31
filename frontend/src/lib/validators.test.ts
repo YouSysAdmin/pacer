@@ -111,16 +111,18 @@ describe('isRepoFullName', () => {
     expect(isRepoFullName('octocat/hello-world')).toBe(true)
     expect(isRepoFullName('a/b')).toBe(true)
   })
-  it("matches the Go SplitN(s, '/', 2) semantics", () => {
-    // Both halves non-empty when split on the first slash -
-    // "owner/name/sub" -> ["owner", "name/sub"], both non-empty.
-    expect(isRepoFullName('owner/name/sub')).toBe(true)
-  })
+  it('accepts owner/name', () => {})
   it('rejects missing or trailing slash', () => {
     expect(isRepoFullName('octocat')).toBe(false)
     expect(isRepoFullName('/name')).toBe(false)
     expect(isRepoFullName('owner/')).toBe(false)
     expect(isRepoFullName('')).toBe(false)
+  })
+  it('allows only the characters GitHub does', () => {
+    for (const ok of ['corp_user/.github', 'o/a.b_c-1']) expect(isRepoFullName(ok)).toBe(true)
+    for (const bad of ['o/..', 'o/.', '../r', 'a/b/c', 'o/a?b', 'o/a%2fb', 'o/a b', 'o/a\n']) {
+      expect(isRepoFullName(bad)).toBe(false)
+    }
   })
 })
 

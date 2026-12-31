@@ -37,8 +37,11 @@ export const repos = {
   // max_concurrent_runners, tags} and ON CONFLICT updates the row,
   // so the same call covers create + edit.
   bind: (body: unknown) => call('/api/repos', { method: 'POST', body: JSON.stringify(body) }),
-  // backend expects /api/repos/:owner/:name - slash kept literal
-  unbind: (fullName: string) => call(`/api/repos/${fullName}`, { method: 'DELETE' }),
+  // The route is /api/repos/:owner/:name, so the slash stays literal.
+  unbind: (fullName: string) =>
+    call(`/api/repos/${fullName.split('/').map(encodeURIComponent).join('/')}`, {
+      method: 'DELETE',
+    }),
 }
 
 export interface JobsListParams {

@@ -3,6 +3,7 @@
 // the session and the theme control.
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationStore } from '@/stores/notification'
 import { NAVIGATION } from './navigation'
 import { getIcon } from './icons'
 import BrandMark from '@/components/BrandMark.vue'
@@ -12,6 +13,7 @@ import ScopeSwitcher from './ScopeSwitcher.vue'
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const notify = useNotificationStore()
 
 function isActive(path: string): boolean {
   if (path === '/') return route.path === '/'
@@ -19,7 +21,12 @@ function isActive(path: string): boolean {
 }
 
 async function logout() {
-  await authStore.logout()
+  try {
+    await authStore.logout()
+  } catch (e) {
+    notify.error(`You are still signed in. Logout failed: ${(e as Error).message}`)
+    return
+  }
   router.push('/login')
 }
 </script>

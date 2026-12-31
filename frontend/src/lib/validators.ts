@@ -71,13 +71,13 @@ export function noSlashOrSpace(s?: string | null): boolean {
   return !/[/ \t]/.test(s || '')
 }
 
-// repo_full_name mirrors validation.registerCustom. The Go validator
-// splits on "/" with SplitN 2, so "owner/name/sub" still satisfies
-// (parts=["owner","name/sub"], both non-empty). Match that exactly.
+const REPO_FULL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9._-]+$/
+
+// repo_full_name mirrors validation.registerCustom: GitHub's character
+// set, without the names "." and "..".
 export function isRepoFullName(s?: string | null): boolean {
   if (!s) return false
-  const i = s.indexOf('/')
-  return i > 0 && i < s.length - 1
+  return REPO_FULL_NAME_RE.test(s) && !s.endsWith('/.') && !s.endsWith('/..')
 }
 
 // sanitizeLabel mirrors pool.SanitizeLabel (Go). Lowercases, replaces

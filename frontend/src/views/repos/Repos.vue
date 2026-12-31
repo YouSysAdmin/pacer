@@ -139,7 +139,7 @@ const liveHints = computed(() => {
   const f = form.value
   const h: Record<string, string> = {}
   if (f.full_name) {
-    if (!isRepoFullName(f.full_name)) {
+    if (!isRepoFullName(f.full_name.trim())) {
       h.full_name = 'Repository must be in "owner/name" form (e.g. octocat/hello-world)'
     } else if (f.full_name.length > FULL_NAME_MAX) {
       h.full_name = `Repository must be at most ${FULL_NAME_MAX} characters`
@@ -193,7 +193,7 @@ async function unbind(r: Repo) {
     title: 'Unbind repo?',
     message:
       `Remove the binding between ${r.full_name} and its project? Workflows from this repo ` +
-      'will stop matching pacer pools until rebound.',
+      'will stop matching pacer pools until rebound, and its queued jobs are cancelled.',
     confirmText: 'Unbind',
     variant: 'danger',
   })

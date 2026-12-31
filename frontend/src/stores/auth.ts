@@ -41,12 +41,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  // Throws when the server did not end the session. The user stays
+  // signed in then, and the caller has to say so.
   async function logout() {
-    try {
-      await auth.logout()
-    } catch {
-      // Cookie clearing is best-effort, the caller's redirect still runs.
-    }
+    await auth.logout()
     user.value = null
   }
 

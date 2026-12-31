@@ -15,19 +15,13 @@ import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import StatCard from '@/components/StatCard.vue'
 import Pagination from '@/components/Pagination.vue'
-
-interface AuditEntry {
-  id: string
-  occurred_at: string
-  action: string
-  actor_email?: string
-  actor_user_id?: string
-  client_ip?: string
-  request_id?: string
-  target_type?: string
-  target_id?: string
-  detail?: string
-}
+import {
+  actionClass,
+  buildEvtDetail,
+  eventSubline,
+  outcomeLabel,
+  type AuditEntry,
+} from './auditText'
 
 interface AuditPage {
   entries?: AuditEntry[]
@@ -249,126 +243,11 @@ function fmtDay(t?: string): string {
   return d.toISOString().slice(0, 10)
 }
 
-// Class mapping kept in sync with the Go-side audit action taxonomy.
-// Drives both the Outcome badge and the KPI failure count.
-function actionClass(a: string): 'crit' | 'warn' | 'ok' | 'info' {
-  if (
-    a.endsWith('.failed') ||
-    a.endsWith('.reaped') ||
-    a.endsWith('.exhausted') ||
-    a.endsWith('.no_pool_match') ||
-    a === 'auth.login_failed' ||
-    a === 'auth.oidc.login_denied' ||
-    a === 'auth.oidc.login_failed'
-  ) {
-    return 'crit'
-  }
-  if (a.endsWith('.retry')) return 'warn'
-  if (
-    a.endsWith('.completed') ||
-    a.endsWith('.launched') ||
-    a.endsWith('.registered') ||
-    a.endsWith('.created') ||
-    a.endsWith('.bound') ||
-    a === 'auth.oidc.login_succeeded' ||
-    a === 'auth.login_succeeded'
-  ) {
-    return 'ok'
-  }
-  return 'info'
-}
-
 const OUTCOME_BADGE: Record<string, string> = {
   crit: 'badge badge-danger',
   warn: 'badge badge-warning',
   ok: 'badge badge-success',
   info: 'badge badge-info',
-}
-
-function outcomeLabel(a: string): string {
-  const c = actionClass(a)
-  return c === 'crit' ? 'fail' : c === 'warn' ? 'retry' : c === 'ok' ? 'ok' : 'info'
-}
-
-// Compact one-line summary of the detail JSON for the Event cell:
-// a few key=value pairs, object values skipped, full JSON on expand.
-function eventSubline(e: AuditEntry): string {
-  const parts: string[] = []
-  if (e.detail) {
-    try {
-      const o = JSON.parse(e.detail) as Record<string, unknown>
-      for (const [k, v] of Object.entries(o)) {
-        if (v == null || v === '') continue
-        let s: string
-        if (Array.isArray(v)) {
-          if (v.length === 0) continue
-          s = v.join(',')
-        } else if (typeof v === 'object') {
-          continue
-        } else {
-          s = String(v)
-        }
-        if (s.length > 40) s = s.slice(0, 37) + '...'
-        parts.push(`${k}=${s}`)
-        if (parts.length >= 3) break
-      }
-    } catch {
-      // detail wasn't JSON - fall through to the empty subline
-    }
-  }
-  return parts.join(' / ')
-}
-
-// Structured detail block, sectioned by # action / # actor / # target
-// / # detail / # timestamp. Rendered in a pre so the columns line up.
-function buildEvtDetail(e: AuditEntry): string {
-  const lines: string[] = []
-  lines.push('# action')
-  lines.push(`${e.action}  outcome=${outcomeLabel(e.action)}`)
-  lines.push('')
-  lines.push('# actor')
-  if (e.actor_email) lines.push('email      = ' + e.actor_email)
-  if (e.actor_user_id) lines.push('user_id    = ' + e.actor_user_id)
-  if (!e.actor_email && !e.actor_user_id) lines.push('--           system')
-  if (e.client_ip) lines.push('ip         = ' + e.client_ip)
-  if (e.request_id) lines.push('request_id = ' + e.request_id)
-  if (e.target_type || e.target_id) {
-    lines.push('')
-    lines.push('# target')
-    if (e.target_type) lines.push('type       = ' + e.target_type)
-    if (e.target_id) lines.push('id         = ' + e.target_id)
-    const tn = targetName(e)
-    if (tn) lines.push('name       = ' + tn)
-  }
-  if (e.detail) {
-    let parsed: Record<string, unknown> | null = null
-    try {
-      parsed = JSON.parse(e.detail) as Record<string, unknown>
-    } catch {
-      // detail wasn't JSON - fall through to the raw rendering
-    }
-    if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
-      lines.push('')
-      lines.push('# detail')
-      for (const [k, v] of Object.entries(parsed)) {
-        const padded = (k + '            ').slice(0, 12)
-        let s: string
-        if (v == null) s = 'null'
-        else if (Array.isArray(v)) s = '[' + v.join(', ') + ']'
-        else if (typeof v === 'object') s = JSON.stringify(v)
-        else s = String(v)
-        lines.push(padded + '= ' + s)
-      }
-    } else if (!parsed) {
-      lines.push('')
-      lines.push('# detail (raw)')
-      lines.push(e.detail)
-    }
-  }
-  lines.push('')
-  lines.push('# timestamp')
-  lines.push(e.occurred_at || '')
-  return lines.join('\n')
 }
 
 // ----- KPI tiles --------------------------------------------------
@@ -527,7 +406,7 @@ const kpis = computed(() => {
               </tr>
               <tr v-if="openID === e.id" class="detail-row">
                 <td colspan="6">
-                  <pre class="evt-detail">{{ buildEvtDetail(e) }}</pre>
+                  <pre class="evt-detail">{{ buildEvtDetail(e, targetName(e)) }}</pre>
                 </td>
               </tr>
             </template>
