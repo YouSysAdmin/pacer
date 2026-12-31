@@ -10,6 +10,7 @@ import { audit, projects, pools } from '@/api'
 import { useNotificationStore } from '@/stores/notification'
 import { useConfirm } from '@/composables/useConfirm'
 import type { Pageable } from '@/composables/usePagination'
+import { opensRow } from '@/composables/rowClick'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import StatCard from '@/components/StatCard.vue'
@@ -92,7 +93,8 @@ const pruning = ref(false)
 // One row open at a time - toggling a different row closes the
 // previous one.
 const openID = ref<string | null>(null)
-function toggleDetail(id: string) {
+function toggleDetail(e: MouseEvent, id: string) {
+  if (!opensRow(e)) return
   openID.value = openID.value === id ? null : id
 }
 
@@ -481,12 +483,15 @@ const kpis = computed(() => {
               <th style="width: 90px">Target</th>
               <th>IP</th>
               <th style="width: 90px">Outcome</th>
-              <th style="width: 56px"></th>
             </tr>
           </thead>
           <tbody>
             <template v-for="e in data.entries" :key="e.id">
-              <tr class="audit-row" :class="{ open: openID === e.id }">
+              <tr
+                class="audit-row row-clickable"
+                :class="{ open: openID === e.id }"
+                @click="toggleDetail($event, e.id)"
+              >
                 <td class="code-font">
                   <span class="cell-stack">
                     <span>{{ fmtTime(e.occurred_at) }}</span>
@@ -495,7 +500,13 @@ const kpis = computed(() => {
                 </td>
                 <td>
                   <span class="cell-stack">
-                    <strong class="action-name">{{ e.action }}</strong>
+                    <button
+                      type="button"
+                      class="cell-link action-name"
+                      :aria-expanded="openID === e.id"
+                    >
+                      {{ e.action }}
+                    </button>
                     <span v-if="eventSubline(e)" class="sub">{{ eventSubline(e) }}</span>
                   </span>
                 </td>
@@ -513,18 +524,9 @@ const kpis = computed(() => {
                     {{ outcomeLabel(e.action) }}
                   </span>
                 </td>
-                <td class="row-toggle">
-                  <button
-                    class="btn btn-secondary btn-sm"
-                    :aria-label="openID === e.id ? 'collapse' : 'expand'"
-                    @click="toggleDetail(e.id)"
-                  >
-                    {{ openID === e.id ? '-' : '+' }}
-                  </button>
-                </td>
               </tr>
               <tr v-if="openID === e.id" class="detail-row">
-                <td colspan="7">
+                <td colspan="6">
                   <pre class="evt-detail">{{ buildEvtDetail(e) }}</pre>
                 </td>
               </tr>
@@ -601,17 +603,6 @@ const kpis = computed(() => {
 
 .audit-tbl tr.audit-row.open td {
   background: var(--bg-tertiary);
-}
-
-.row-toggle {
-  text-align: right;
-}
-
-.row-toggle .btn {
-  width: 28px;
-  padding: 0;
-  font-family: var(--font-mono);
-  font-size: 14px;
 }
 
 /* Inline expanded detail. pre-wrap so long values (commit URLs,

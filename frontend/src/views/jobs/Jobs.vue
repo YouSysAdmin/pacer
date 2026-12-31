@@ -13,6 +13,7 @@ import { useScopeStore } from '@/stores/scope'
 import { formatDate } from '@/composables/formatDate'
 import type { Pageable } from '@/composables/usePagination'
 import { age, cost } from './jobFormat'
+import { opensRow } from '@/composables/rowClick'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -141,6 +142,10 @@ async function reconcile() {
   }
 }
 
+function openRow(e: MouseEvent, id: string) {
+  if (opensRow(e)) detailID.value = id
+}
+
 // Auto-refresh: one interval created on mount - NOT a watchEffect
 // that reads refresh()'s internals, which would track offset and so
 // recreate the interval on every page change, racing the pager.
@@ -229,27 +234,25 @@ watch([filter, limit, () => scope.currentId], () => {
               <th>Queued</th>
               <th>Duration</th>
               <th>Est. cost</th>
-              <th></th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="j in list" :key="j.id">
+            <tr v-for="j in list" :key="j.id" class="row-clickable" @click="openRow($event, j.id)">
               <td><StatusBadge :status="j.status" scope="job" /></td>
-              <td class="code-font">{{ j.repo_full_name }}</td>
+              <td class="code-font">
+                <button type="button" class="cell-link" aria-haspopup="dialog">
+                  {{ j.repo_full_name }}
+                </button>
+              </td>
               <td class="code-font">{{ j.gh_job_id }}</td>
               <td class="code-font">{{ j.sender_login || '-' }}</td>
-              <td class="code-font">{{ j.instance_id || '-' }}</td>
+              <td class="code-font instance-id">{{ j.instance_id || '-' }}</td>
               <td class="code-font">{{ fmt(j.queued_at) }}</td>
               <td class="code-font">
                 {{ age(j.claimed_at || j.started_at || j.queued_at, j.completed_at) }}
               </td>
               <td class="code-font">
                 {{ cost(j.estimated_cost_usd) || (j.completed_at ? '-' : '') }}
-              </td>
-              <td>
-                <div class="table-actions">
-                  <button class="btn btn-secondary btn-sm" @click="detailID = j.id">Details</button>
-                </div>
               </td>
             </tr>
           </tbody>
@@ -269,3 +272,10 @@ watch([filter, limit, () => scope.currentId], () => {
 
   <JobDetailModal v-if="detailID" :job-id="detailID" @close="detailID = null" />
 </template>
+
+<style scoped>
+/* The hyphen in "i-..." is otherwise a place to wrap. */
+.instance-id {
+  white-space: nowrap;
+}
+</style>
