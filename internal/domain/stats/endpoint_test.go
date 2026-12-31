@@ -318,3 +318,21 @@ func TestQueue_StoreError(t *testing.T) {
 		t.Fatalf("want 500, got %v %v", resp, err)
 	}
 }
+
+func TestRollup_MinutesStopWhenTheInstanceEnds(t *testing.T) {
+	app, rt := newStatsApp(t)
+	seedScopedJobs(t, rt)
+	// j1 launched 3h ago and settled 2h ago. Its machine lived 10 min.
+	i, err := rt.Store.Instance.Get(t.Context(), "i-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Store.Instance.UpdateState(t.Context(), "i-1", instancemodel.StateTerminated,
+		i.LaunchedAt.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got := getJSON[rollupResp](t, app, "/api/stats?project_id=p1").Totals.RunnerMinutes
+	if got < 9.9 || got > 10.1 {
+		t.Fatalf("runner minutes: %v, want 10", got)
+	}
+}

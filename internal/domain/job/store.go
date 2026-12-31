@@ -359,6 +359,8 @@ func (s *Store) UpdatePayloadIfRunning(ctx context.Context, id string, payload [
 // USD cost at terminal-state time - price_per_hour * elapsed-hours
 // since the instance launched, looked up via the job's instance_id.
 // julianday() returns days. * 24 converts to hours.
+// An instance that already ended is billed for its own life only, since
+// a job can be settled days after its machine is gone.
 // NULL-safe: a missing instance row, or a NULL price, leaves the result NULL.
 //
 // Both timestamps are sliced to YYYY-MM-DDTHH:MM:SS (chars 1..19)
@@ -369,7 +371,9 @@ func (s *Store) UpdatePayloadIfRunning(ctx context.Context, id string, payload [
 // Truncating loses up to one second of precision - negligible for
 // hour-billed compute.
 const costSubquery = `(
-    SELECT i.price_per_hour * (julianday(substr(?, 1, 19)) - julianday(substr(i.launched_at, 1, 19))) * 24
+    SELECT i.price_per_hour * 24 * MAX(0,
+        COALESCE(julianday(substr(i.terminated_at, 1, 19)), julianday(substr(?, 1, 19)))
+        - julianday(substr(i.launched_at, 1, 19)))
     FROM instances i
     WHERE i.id = jobs.instance_id
 )`

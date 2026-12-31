@@ -23,6 +23,13 @@ func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
 }
 
+// runnerMinutes is one job's machine time, zero without an instance.
+// It stops when the instance ended, even if the job was settled later.
+const runnerMinutes = `COALESCE(MAX(0,
+                    MIN(julianday(substr(j.completed_at, 1, 19)),
+                        julianday(substr(COALESCE(i.terminated_at, j.completed_at), 1, 19)))
+                    - julianday(substr(i.launched_at, 1, 19))) * 1440.0, 0)`
+
 // Rollup runs a single GROUP BY query over the terminal-state jobs
 // in [from, to], returning one row per project / pool / repo plus
 // the totals for the same window.
@@ -54,11 +61,7 @@ func (s *Store) Rollup(ctx context.Context, by statsmodel.GroupBy, from, to time
             %s AS name,
             COUNT(*) AS jobs,
             COALESCE(SUM(
-                CASE
-                    WHEN i.launched_at IS NOT NULL AND j.completed_at IS NOT NULL
-                    THEN (julianday(substr(j.completed_at, 1, 19)) - julianday(substr(i.launched_at, 1, 19))) * 1440.0
-                    ELSE 0
-                END
+                %s
             ), 0) AS runner_minutes,
             COALESCE(SUM(j.estimated_cost_usd), 0) AS est_cost,
             SUM(CASE WHEN j.estimated_cost_usd IS NULL THEN 1 ELSE 0 END) AS no_cost
@@ -71,7 +74,7 @@ func (s *Store) Rollup(ctx context.Context, by statsmodel.GroupBy, from, to time
           AND j.completed_at <  ?%s
         GROUP BY k
         ORDER BY est_cost DESC, jobs DESC
-    `, keyCol, nameCol(by), nameJoin, scope)
+    `, keyCol, nameCol(by), runnerMinutes, nameJoin, scope)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -137,11 +140,7 @@ func (s *Store) TopUsers(ctx context.Context, from, to time.Time, limit int, pro
             j.sender_login AS login,
             COUNT(*) AS jobs,
             COALESCE(SUM(
-                CASE
-                    WHEN i.launched_at IS NOT NULL AND j.completed_at IS NOT NULL
-                    THEN (julianday(substr(j.completed_at, 1, 19)) - julianday(substr(i.launched_at, 1, 19))) * 1440.0
-                    ELSE 0
-                END
+                `+runnerMinutes+`
             ), 0) AS runner_minutes,
             COALESCE(SUM(j.estimated_cost_usd), 0) AS est_cost
         FROM jobs j

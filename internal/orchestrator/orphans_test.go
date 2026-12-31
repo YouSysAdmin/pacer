@@ -167,3 +167,37 @@ func TestDeadHost_SparesAJobThatNeverRan(t *testing.T) {
 		}
 	}
 }
+
+// A job settled long after its machine ended is billed for the
+// machine's life, and dated by when GitHub finished it.
+func TestOrphan_SettledLateIsNotBilledUntilNow(t *testing.T) {
+	const day = 24 * time.Hour
+	finished := time.Now().UTC().Add(-40 * day).Truncate(time.Second)
+	for _, tc := range []struct {
+		name string
+		gh   fakeGH
+	}{
+		{"completed", fakeGH{body: `{"status":"completed","conclusion":"success","completed_at":"` + finished.Format(time.RFC3339) + `"}`}},
+		{"gone", fakeGH{err: &ghapp.APIError{StatusCode: 404}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := seedOrphan(t, 40*day)
+			if _, err := rt.DB.DB().ExecContext(t.Context(),
+				`UPDATE instances SET price_per_hour = 0.5, launched_at = ? WHERE id = 'i-bbb'`,
+				time.Now().UTC().Add(-40*day-time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			r := &Reaper{Runtime: rt, gh: &tc.gh}
+			if _, err := r.Tick(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			j := getJob(t, rt, "job-B")
+			if j.EstimatedCostUSD == nil || *j.EstimatedCostUSD < 0.49 || *j.EstimatedCostUSD > 0.51 {
+				t.Fatalf("one hour at $0.5 must cost $0.5, got %+v", j)
+			}
+			if tc.name == "completed" && (j.CompletedAt == nil || !j.CompletedAt.Equal(finished)) {
+				t.Fatalf("completed_at: got %v, want %v", j.CompletedAt, finished)
+			}
+		})
+	}
+}

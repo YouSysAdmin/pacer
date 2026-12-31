@@ -95,6 +95,8 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 		Status     string `json:"status"`
 		Conclusion string `json:"conclusion"`
 		RunnerName string `json:"runner_name"`
+
+		CompletedAt time.Time `json:"completed_at"`
 	}
 	if err := json.Unmarshal(raw, &gh); err != nil {
 		return fmt.Errorf("decode workflow job: %w", err)
@@ -104,7 +106,11 @@ func (r *Reaper) recoverOrphan(ctx, fetchCtx context.Context, j *jobmodel.Job, n
 	case "queued":
 		return r.requeueOrphan(ctx, j)
 	case "completed":
-		if err := r.Runtime.Store.Job.MarkConcluded(ctx, j.ID, gh.Conclusion, now); err != nil {
+		finished := gh.CompletedAt
+		if finished.IsZero() || finished.After(now) {
+			finished = now
+		}
+		if err := r.Runtime.Store.Job.MarkConcluded(ctx, j.ID, gh.Conclusion, finished); err != nil {
 			return err
 		}
 		r.auditOrphan(ctx, audit.ActionJobCompleted, j, map[string]any{
