@@ -42,7 +42,12 @@ export const NAVIGATION: NavGroup[] = [
   {
     label: 'Help',
     entries: [
-      { label: 'Docs', path: 'https://pacer.yousysadmin.com/', icon: 'globe', external: true },
+      {
+        label: 'Docs',
+        path: 'https://yousysadmin.github.io/pacer/',
+        icon: 'globe',
+        external: true,
+      },
     ],
   },
 ]
