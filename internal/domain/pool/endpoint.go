@@ -39,7 +39,8 @@ type Handler struct {
 //   - extra_labels entries  -> 64  (GitHub runner-label cap)
 //   - runner_version        -> 32
 //   - runner_user           -> 32  (POSIX cap)
-//   - user_data_extra       -> 32 KiB (operator-supplied bash tail)
+//   - user_data_pre / extra -> 32 KiB (operator scripts, EC2 caps the
+//     whole rendered user-data at 16 KiB)
 //
 // Slice caps stop unbounded list payloads even when each entry is
 // short (32 across InstanceTypes / SubnetIDs / SecurityGroupIDs /
@@ -64,6 +65,7 @@ type input struct {
 	Tags                 map[string]string `json:"tags"                   validate:"omitempty,max=50,dive,keys,required,min=1,max=128,gha_safe,endkeys,max=256"`
 	RunnerVersion        string            `json:"runner_version"         validate:"omitempty,max=32"`
 	RunnerUser           string            `json:"runner_user"            validate:"omitempty,max=32,posix_user"                                   normalize:"trim"`
+	UserDataPre          string            `json:"user_data_pre"          validate:"omitempty,max=32768"`
 	UserDataExtra        string            `json:"user_data_extra"        validate:"omitempty,max=32768"`
 	Disabled             bool              `json:"disabled"`
 }
@@ -450,6 +452,7 @@ func poolFromInput(in *input, projectID string) *poolmodel.Pool {
 		Tags:                 in.Tags,
 		RunnerVersion:        in.RunnerVersion,
 		RunnerUser:           in.RunnerUser,
+		UserDataPre:          in.UserDataPre,
 		UserDataExtra:        in.UserDataExtra,
 		Disabled:             in.Disabled,
 	}

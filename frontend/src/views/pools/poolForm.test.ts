@@ -47,6 +47,7 @@ function samplePool(): Pool {
     tags: { team: 'ci' },
     runner_version: '2.319.1',
     runner_user: 'ubuntu',
+    user_data_pre: 'echo first',
     user_data_extra: 'echo hi',
     disabled: false,
   }
@@ -176,6 +177,20 @@ describe('validate', () => {
     const f4 = validForm()
     f4.security_group_ids = ['sg-nothex']
     expect(validate(buildBody(f4))).toMatch(/security group/i)
+  })
+})
+
+describe('scripts', () => {
+  it('keeps the two scripts apart on the way in and out', () => {
+    const b = buildBody(formFrom(samplePool(), 'edit'))
+    expect(b.user_data_pre).toBe('echo first')
+    expect(b.user_data_extra).toBe('echo hi')
+  })
+
+  it('flags a script over the limit', () => {
+    const f = validForm()
+    f.user_data_pre = 'x'.repeat(32769)
+    expect(Object.keys(buildHints(f))).toEqual(['user_data_pre'])
   })
 })
 

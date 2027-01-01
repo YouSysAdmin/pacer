@@ -196,3 +196,67 @@ func TestUserData_EveryExitIsReported(t *testing.T) {
 		t.Fatalf("err=%v output:\n%s", err, out)
 	}
 }
+
+// preStage is the part of the boot script that runs p.UserDataPre.
+func preStage(t *testing.T, p *pool.Pool) string {
+	t.Helper()
+	script, err := renderUserData(p, "http://pacer", "2.319.1", "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start, end := strings.Index(script, `STAGE="pre-script"`), strings.Index(script, `STAGE="register"`)
+	if start < 0 || end < start || start < strings.Index(script, `STAGE="runner-sync"`) {
+		t.Fatalf("pre-script stage misplaced: %d %d", start, end)
+	}
+
+	return script[start:end]
+}
+
+func TestUserData_PreScript(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+
+	for name, tc := range map[string]struct{ script, want string }{
+		"runs as written": {"x='a $HOME `b`'\necho \"$x in $RUNNER_HOME\"", "a $HOME `b` in /opt/r\nbooting on\n"},
+		"first failure":   {"false\necho not reached", "reported pre-script 1\n"},
+		"exit code":       {"exit 7", "reported pre-script 7\n"},
+		"early success":   {"exit 0", "booting on\n"},
+		"syntax error":    {"if true; then", "reported pre-script 2\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			harness := "set -euo pipefail\nRUNNER_HOME=/opt/r\nreport_error() { echo \"reported $STAGE $1\"; }\ntrap 'report_error $? $LINENO' ERR\n" +
+				preStage(t, &pool.Pool{UserDataPre: tc.script}) + "\necho booting on\n"
+			out, _ := exec.Command("bash", "-c", harness).Output()
+			if got := strings.TrimPrefix(string(out), "running the pool's script before the runner\n"); got != tc.want {
+				t.Fatalf("output:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestUserData_SizeLimit(t *testing.T) {
+	plain, err := renderUserData(&pool.Pool{}, "http://pacer", "2.319.1", "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(plain, "pre-script") {
+		t.Error("empty script still has a stage")
+	}
+
+	if !strings.HasPrefix(plain, "#!/bin/bash\n") || regexp.MustCompile(`(?m)^\s*#[^!]`).MatchString(plain) {
+		t.Error("want the shebang and no comments")
+	}
+
+	half := "# kept\n" + strings.Repeat("x", 3000)
+	got, err := renderUserData(&pool.Pool{UserDataPre: half, UserDataExtra: half}, "http://pacer", "2.319.1", "tok")
+	if err != nil || strings.Count(got, "# kept") != 2 {
+		t.Fatalf("scripts of 3000 bytes each must fit unchanged: %v", err)
+	}
+
+	if _, err := renderUserData(&pool.Pool{UserDataPre: strings.Repeat("x", maxUserDataBytes)}, "http://pacer", "2.319.1", "tok"); err == nil {
+		t.Fatal("want an error over the EC2 limit")
+	}
+}

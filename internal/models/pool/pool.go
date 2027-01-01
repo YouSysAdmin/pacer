@@ -96,7 +96,11 @@ type Pool struct {
 	// when the AMI installs CI tooling per-user (rbenv, nvm, asdf,
 	// per-user gem/node prefixes). User-data chowns the runner home
 	// and sudo's into that user before invoking ./run.sh.
-	RunnerUser            string    `json:"runner_user,omitempty"`
+	RunnerUser string `json:"runner_user,omitempty"`
+
+	// UserDataPre runs as root before the runner registers. A failure
+	// stops the boot. UserDataExtra runs after the runner exits.
+	UserDataPre           string    `json:"user_data_pre,omitempty"`
 	UserDataExtra         string    `json:"user_data_extra,omitempty"`
 	LaunchTemplateID      string    `json:"launch_template_id,omitempty"`
 	LaunchTemplateVersion int       `json:"launch_template_version,omitzero"`

@@ -276,7 +276,7 @@ func (o *Orchestrator) reclaimStale(ctx context.Context) {
 func (o *Orchestrator) reschedule(ctx context.Context, j *job.Job, lastErr error) {
 	attempts := j.Attempts + 1
 	if attempts >= MaxSpawnAttempts {
-		msg := fmt.Sprintf("EC2 capacity exhausted after %d attempts (last err: %v)", attempts, lastErr)
+		msg := fmt.Sprintf("no EC2 capacity or quota after %d attempts (last err: %v)", attempts, lastErr)
 		slog.Warn("orchestrator: giving up after max attempts", "job_id", j.ID, "attempts", attempts, "err", lastErr)
 		if err := o.Runtime.Store.Job.FailSpawn(ctx, j.ID, msg, time.Now().UTC()); err != nil {
 			if takenElsewhere(j, err) {
@@ -446,7 +446,8 @@ func (o *Orchestrator) spawn(ctx context.Context, j *job.Job) (error, bool) {
 	}
 
 	result, exhaust, callErr := launch(ctx, sc)
-	if exhaust && pl.Spot && pl.SpotFallback && j.Attempts >= spotFallbackAfter {
+	// A throttled request says nothing about spot capacity.
+	if exhaust && pl.Spot && pl.SpotFallback && j.Attempts >= spotFallbackAfter && !strings.Contains(callErr.Error(), throttledCode) {
 		slog.Warn("orchestrator: no spot capacity, trying on-demand",
 			"job_id", j.ID, "pool", pl.Name, "attempts", j.Attempts, "err", callErr)
 		sc.spot = false
@@ -719,10 +720,14 @@ func isCapacityError(err error) bool {
 	return isCapacityErrorString(err.Error())
 }
 
+// throttledCode is what EC2 answers when it limits the request rate.
+const throttledCode = "RequestLimitExceeded"
+
 // capacityErrorCodes are the exact EC2 error codes that mean "no
-// capacity right now, try again later". Fleet's Errors[] carries bare
-// codes, so exact matching keeps permanent codes such as
-// UnsupportedOperation from being mistaken for Unsupported.
+// capacity right now, try again later", account quotas included.
+// Fleet's Errors[] carries bare codes, so exact matching keeps
+// permanent codes such as UnsupportedOperation from being mistaken for
+// Unsupported.
 var capacityErrorCodes = map[string]bool{
 	"InsufficientInstanceCapacity": true,
 	"Unsupported":                  true,
@@ -730,6 +735,8 @@ var capacityErrorCodes = map[string]bool{
 	"InstanceLimitExceeded":        true,
 	"UnfulfillableCapacity":        true,
 	"MaxSpotInstanceCountExceeded": true,
+	"VcpuLimitExceeded":            true,
+	throttledCode:                  true,
 }
 
 // isCapacityErrorCode is the exact-match check for bare EC2 error codes.

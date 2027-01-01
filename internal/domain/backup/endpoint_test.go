@@ -411,10 +411,11 @@ func TestImport_OrgScopedProjectRejectsRepos(t *testing.T) {
 	}
 }
 
-func TestBackup_CarriesSpotFallback(t *testing.T) {
+func TestBackup_CarriesPoolOptions(t *testing.T) {
 	app, _ := newApp(t)
 	p := validPool()
 	p["spot"], p["spot_fallback"] = true, true
+	p["user_data_pre"] = "mount /cache"
 	body := validBackup(map[string]any{"name": "demo", "pools": []map[string]any{p}})
 	// Twice, to cover both the create and the update path.
 	for range 2 {
@@ -430,6 +431,10 @@ func TestBackup_CarriesSpotFallback(t *testing.T) {
 		out, _ := io.ReadAll(resp.Body)
 		if !regexp.MustCompile(`"spot_fallback":\s*true`).Match(out) {
 			t.Fatalf("export lost spot_fallback: %s", out)
+		}
+
+		if !regexp.MustCompile(`"user_data_pre":\s*"mount /cache"`).Match(out) {
+			t.Fatalf("export lost user_data_pre: %s", out)
 		}
 	}
 }

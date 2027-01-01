@@ -105,6 +105,7 @@ func TestPool_UpdateAudit_NamesChangesAndHidesUserData(t *testing.T) {
 	seedPool(t, h, "po-1", "default", true)
 	in := poolInput("default", true)
 	in["user_data_extra"] = "export TOKEN=hunter2"
+	in["user_data_pre"] = "export FIRST=hunter2"
 	in["iam_instance_profile"] = "runner-profile"
 	if got := h.do(t, "PUT", "/api/pools/po-1", in).StatusCode; got != 200 {
 		t.Fatalf("update: %d", got)
@@ -119,18 +120,19 @@ func TestPool_UpdateAudit_NamesChangesAndHidesUserData(t *testing.T) {
 		Changed []string `json:"changed"`
 		Profile string   `json:"iam_instance_profile"`
 		Hash    string   `json:"user_data_extra_sha256"`
+		PreHash string   `json:"user_data_pre_sha256"`
 	}
 	if err := json.Unmarshal([]byte(entries[0].Detail), &d); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, want := range []string{"ami_id", "iam_instance_profile", "user_data_extra"} {
+	for _, want := range []string{"ami_id", "iam_instance_profile", "user_data_pre", "user_data_extra"} {
 		if !slices.Contains(d.Changed, want) {
 			t.Errorf("%s missing in %v", want, d.Changed)
 		}
 	}
 
-	if slices.Contains(d.Changed, "subnet_ids") || d.Profile != "runner-profile" || len(d.Hash) != 64 {
+	if slices.Contains(d.Changed, "subnet_ids") || d.Profile != "runner-profile" || len(d.Hash) != 64 || len(d.PreHash) != 64 || d.Hash == d.PreHash {
 		t.Errorf("detail: %+v", d)
 	}
 }

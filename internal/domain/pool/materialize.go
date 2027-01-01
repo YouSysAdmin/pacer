@@ -83,7 +83,7 @@ func Rematerialize(ctx context.Context, rt *env.Runtime, poolID string) error {
 // AuditDetail renders a saved pool for the audit log. before is nil for
 // a new pool. source names the path when it is not the pool form.
 //
-// The user-data tail may hold secrets, so only its hash is recorded.
+// The user-data scripts may hold secrets, so only hashes are recorded.
 func AuditDetail(before, after *poolmodel.Pool, source string) string {
 	d := map[string]any{
 		"name":                   after.Name,
@@ -105,9 +105,14 @@ func AuditDetail(before, after *poolmodel.Pool, source string) string {
 		"lt_version":             after.LaunchTemplateVersion,
 	}
 
-	if after.UserDataExtra != "" {
-		sum := sha256.Sum256([]byte(after.UserDataExtra))
-		d["user_data_extra_sha256"] = hex.EncodeToString(sum[:])
+	for key, script := range map[string]string{
+		"user_data_pre_sha256":   after.UserDataPre,
+		"user_data_extra_sha256": after.UserDataExtra,
+	} {
+		if script != "" {
+			sum := sha256.Sum256([]byte(script))
+			d[key] = hex.EncodeToString(sum[:])
+		}
 	}
 
 	if before != nil {

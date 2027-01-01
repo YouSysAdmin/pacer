@@ -118,13 +118,23 @@ The pool editor is where most operator complexity lives:
 - **AMI / subnets / security groups / IAM profile** — the EC2 surface; validated against the AWS account before the LT is created.
 - **Instance types** — comma-separated, ordered. With **allocation strategy = priority**, this list is honoured (lowest index = highest priority). With **cost** (the default), AWS picks the cheapest match and ignores the order.
 - **Spawn method** — `fleet` uses `CreateFleet` over every (instance_type x subnet) combo (AWS picks). `run_instances` is a serial fallback that only uses the first subnet.
-- **Spot** — toggles spot pricing. Capacity-aware retry (30s/60s/120s/240s/300s) handles `InsufficientInstanceCapacity` and friends transparently.
+- **Spot** — toggles spot pricing. Capacity-aware retry (30s/60s/120s/240s/300s) handles `InsufficientInstanceCapacity`, an exhausted vCPU quota (`VcpuLimitExceeded`) and AWS request throttling (`RequestLimitExceeded`), on spot and on-demand pools alike. After 12 attempts (about 50 minutes) the job is marked failed.
 - **Use on-demand when there is no spot capacity** — off by default, shown for spot pools. After two failed spot attempts (about 90 s) every retry tries spot first and, if there is still none, launches on-demand at full price in the same attempt. The job detail and the cost estimate use the market that was actually launched, and the audit entry `instance.launched` carries `spot_fallback: true`.
 - **Max runtime** — instances exceeding this are terminated by the reaper (default 60 minutes). EBS volumes go with them — `InstanceInitiatedShutdownBehavior=terminate` is set on the LT. A host that reported its job finished but is still up 15 minutes later is terminated too, so keep a long user-data tail script under that.
-- **Extra user-data** — a script that runs after the runner exits. Every job in the pool can read it from the instance metadata, so do not put secrets in it.
+- **Script before the runner** — runs as root on every new host before it registers with GitHub, for example to mount a cache or log in to a registry. It is run with `bash -e`, so it stops at the first failed command. The output then lands in the job's failure log and the job gets a new host, up to 3 tries. The time it takes counts towards **Max runtime**. To set environment variables for the jobs, append `NAME=value` lines to `$RUNNER_HOME/.env`. The same warning about secrets applies as for the script below.
+- **Extra user-data** — a script that runs after the runner exits. Every job in the pool can read it from the instance metadata, so do not put secrets in it. EC2 limits user-data to 16 KiB including Pacer's own boot script, which leaves roughly 9 KiB for both scripts together. Keep longer ones in the AMI or download them.
 - **Extra runner labels** — appended to the auto-derived `[self-hosted, <project>, <pool>, <owner>-<repo>]` set. Sanitised to GitHub's character class.
 
 Saving a pool re-materialises the LT (creates a new version + sets it default). The LT ID is stable across pool renames.
+
+### Keeping a host for debugging
+
+Add the tag `gha:protect` with the value `true` to an instance in the EC2 console and Pacer stops terminating it, for up to 24 hours past the moment it would have done so. Remove the tag to let it go earlier. The tag is read once a minute.
+
+- It does not stop the host's own shutdown. A host powers off about a minute after its job, and a few seconds after a failed boot. To keep it, run `sudo shutdown -c` on it after the job ends. For a failing **Script before the runner**, add `sleep 1h` in front of the failing command to get time to log in.
+- It has no effect once the pool, project or repo is disabled or unbound, since the runner on the host could still take a job.
+- The instance is billed for as long as it is up.
+- Jobs can set the tag themselves if the runner's IAM role allows `ec2:CreateTags`.
 
 ## Backup
 

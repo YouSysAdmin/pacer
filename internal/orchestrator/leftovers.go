@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"uuid"
@@ -34,14 +36,15 @@ const leftoverGrace = 15 * time.Minute
 // such a row, so only EC2 can tell. Hosts with no row are left alone,
 // they can belong to another pacer in the same account.
 func (r *Reaper) killLeftovers(ctx context.Context, c ec2API, now time.Time) {
-	ids, err := listManagedHosts(ctx, c)
+	hosts, err := listManagedHosts(ctx, c)
 	if err != nil {
 		slog.Warn("reaper: list managed instances failed, skipping leftover check", "err", err)
 
 		return
 	}
 
-	for _, id := range ids {
+	r.protected = hosts
+	for id := range hosts {
 		i, err := r.Runtime.Store.Instance.Get(ctx, id)
 		if err != nil {
 			slog.Error("reaper: leftover lookup failed", "instance_id", id, "err", err)
@@ -50,7 +53,8 @@ func (r *Reaper) killLeftovers(ctx context.Context, c ec2API, now time.Time) {
 
 		if i == nil || i.TerminatedAt == nil ||
 			(i.State != instance.StateTerminated && i.State != instance.StateReaped) ||
-			now.Sub(*i.TerminatedAt) < leftoverGrace {
+			now.Sub(*i.TerminatedAt) < leftoverGrace ||
+			r.holds(id, now.Sub(*i.TerminatedAt)-leftoverGrace) {
 			continue
 		}
 
@@ -104,9 +108,26 @@ func (r *Reaper) terminateHost(ctx context.Context, c ec2API, i *instance.Instan
 	return nil
 }
 
+// protectLimit is how long past its normal end a protected host may
+// stay. A forgotten tag must not keep a machine billed forever.
+const protectLimit = 24 * time.Hour
+
+// holds reports whether the protect tag still keeps a host that is
+// overdue by the given time.
+func (r *Reaper) holds(id string, overdue time.Duration) bool {
+	if !r.protected[id] || overdue >= protectLimit {
+		return false
+	}
+
+	slog.Info("reaper: instance is protected, leaving it up",
+		"instance_id", id, "time_left", (protectLimit - overdue).Round(time.Minute).String())
+
+	return true
+}
+
 // listManagedHosts returns every pacer-tagged instance that is not
-// terminated or on its way there.
-func listManagedHosts(ctx context.Context, c ec2API) ([]string, error) {
+// terminated or on its way there, and whether it is protected.
+func listManagedHosts(ctx context.Context, c ec2API) (map[string]bool, error) {
 	in := &ec2.DescribeInstancesInput{
 		Filters: []ec2types.Filter{
 			{Name: aws.String("tag:" + ec2lt.ManagedByTagKey), Values: []string{ec2lt.ManagedByTagValue}},
@@ -114,7 +135,7 @@ func listManagedHosts(ctx context.Context, c ec2API) ([]string, error) {
 		},
 	}
 
-	var ids []string
+	hosts := map[string]bool{}
 	for {
 		out, err := c.DescribeInstances(ctx, in)
 		if err != nil {
@@ -123,12 +144,14 @@ func listManagedHosts(ctx context.Context, c ec2API) ([]string, error) {
 
 		for _, res := range out.Reservations {
 			for _, inst := range res.Instances {
-				ids = append(ids, aws.ToString(inst.InstanceId))
+				hosts[aws.ToString(inst.InstanceId)] = slices.ContainsFunc(inst.Tags, func(t ec2types.Tag) bool {
+					return aws.ToString(t.Key) == ec2lt.ProtectTagKey && strings.EqualFold(aws.ToString(t.Value), "true")
+				})
 			}
 		}
 
 		if aws.ToString(out.NextToken) == "" {
-			return ids, nil
+			return hosts, nil
 		}
 
 		in.NextToken = out.NextToken

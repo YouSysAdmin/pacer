@@ -84,6 +84,12 @@ func (r *Reaper) reapIdle(ctx context.Context, c ec2API, i *instance.Instance, p
 		}
 	}
 
+	// Protection does not outlive access, the runner could still take
+	// a job.
+	if !withdrawn && r.holds(i.ID, now.Sub(since)-grace) {
+		return nil
+	}
+
 	// A busy runner here has a job whose webhooks never arrived. It may
 	// finish, unless access was withdrawn.
 	if !withdrawn {

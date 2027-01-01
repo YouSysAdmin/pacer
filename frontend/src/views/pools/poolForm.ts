@@ -92,6 +92,7 @@ export interface Pool {
   tags?: Record<string, string>
   runner_version?: string
   runner_user?: string
+  user_data_pre?: string
   user_data_extra?: string
   disabled: boolean
   launch_template_id?: string
@@ -121,6 +122,7 @@ export interface PoolForm {
   tags: Record<string, string>
   runner_version: string
   runner_user: string
+  user_data_pre: string
   user_data_extra: string
   disabled: boolean
 }
@@ -147,6 +149,7 @@ export function emptyForm(): PoolForm {
     tags: {},
     runner_version: '',
     runner_user: '',
+    user_data_pre: '',
     user_data_extra: '',
     disabled: false,
   }
@@ -178,6 +181,7 @@ export function formFrom(p: Pool, mode: 'edit' | 'copy'): PoolForm {
     tags: { ...(p.tags || {}) },
     runner_version: p.runner_version || '',
     runner_user: p.runner_user || '',
+    user_data_pre: p.user_data_pre || '',
     user_data_extra: p.user_data_extra || '',
     disabled: p.disabled,
   }
@@ -219,6 +223,9 @@ export function buildHints(form: PoolForm): Record<string, string> {
   }
   if (form.runner_version && form.runner_version.length > RUNNER_VERSION_MAX) {
     h.runner_version = `Runner version must be at most ${RUNNER_VERSION_MAX} characters`
+  }
+  if (form.user_data_pre && form.user_data_pre.length > USER_DATA_MAX) {
+    h.user_data_pre = `Script before the runner is too large (${form.user_data_pre.length} characters, limit is ${(USER_DATA_MAX / 1024).toFixed(0)} KiB)`
   }
   if (form.user_data_extra && form.user_data_extra.length > USER_DATA_MAX) {
     h.user_data_extra = `Extra user-data is too large (${form.user_data_extra.length} characters, limit is ${(USER_DATA_MAX / 1024).toFixed(0)} KiB)`
@@ -315,6 +322,7 @@ export interface PoolBody {
   tags: Record<string, string>
   runner_version: string
   runner_user: string
+  user_data_pre: string
   user_data_extra: string
   disabled: boolean
 }
@@ -344,6 +352,7 @@ export function buildBody(form: PoolForm): PoolBody {
     tags: form.tags || {},
     runner_version: (form.runner_version || '').trim(),
     runner_user: (form.runner_user || '').trim(),
+    user_data_pre: form.user_data_pre,
     user_data_extra: form.user_data_extra,
     disabled: !!form.disabled,
   }

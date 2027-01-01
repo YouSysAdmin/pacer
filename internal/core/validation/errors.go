@@ -144,6 +144,7 @@ var friendlyLabels = map[string]string{
 	"max_concurrent_runners": "Max concurrent runners",
 	"max_runtime_minutes":    "Max runtime",
 	"root_volume_gb":         "Root volume GB",
+	"user_data_pre":          "Script before the runner",
 	"user_data_extra":        "Extra user-data",
 	"extra_labels":           "Extra runner labels",
 	"runner_user":            "Run runner as",

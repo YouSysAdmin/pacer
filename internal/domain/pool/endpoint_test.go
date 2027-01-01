@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
@@ -298,5 +299,26 @@ func TestPool_SpotFallback(t *testing.T) {
 	in["spot_fallback"] = "yes"
 	if resp := h.do(t, "PUT", "/api/pools/"+get().ID, in); resp.StatusCode != 400 {
 		t.Fatalf("bad type: want 400, got %d", resp.StatusCode)
+	}
+}
+
+func TestPool_UserDataScripts(t *testing.T) {
+	h := newHarness(t)
+	seedProject(t, h, "p-1", "demo")
+	seedPool(t, h, "po-1", "default", true)
+	in := poolInput("default", true)
+	in["user_data_pre"], in["user_data_extra"] = "echo first", "echo last"
+	if got := h.do(t, "PUT", "/api/pools/po-1", in).StatusCode; got != 200 {
+		t.Fatalf("update: %d", got)
+	}
+
+	p, err := h.rt.Store.Pool.Get(t.Context(), "po-1")
+	if err != nil || p.UserDataPre != "echo first" || p.UserDataExtra != "echo last" {
+		t.Fatalf("stored: %+v %v", p, err)
+	}
+
+	in["user_data_pre"] = strings.Repeat("x", 32769)
+	if got := h.do(t, "PUT", "/api/pools/po-1", in).StatusCode; got != 400 {
+		t.Fatalf("too long: want 400, got %d", got)
 	}
 }

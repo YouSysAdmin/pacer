@@ -66,6 +66,10 @@ type Reaper struct {
 
 	// orphanSeen is when each orphaned job was last looked at.
 	orphanSeen map[string]time.Time
+
+	// protected says which hosts carry the protect tag. A failed
+	// listing keeps the previous answer.
+	protected map[string]bool
 }
 
 // runnerAPI is the slice of the GitHub client that manages runner
@@ -631,7 +635,7 @@ func (r *Reaper) reapVia(ctx context.Context, c ec2API, i *instance.Instance) er
 
 	maxRuntime := pl.EffectiveMaxRuntime()
 	age := time.Since(i.LaunchedAt)
-	if age < maxRuntime {
+	if age < maxRuntime || r.holds(i.ID, age-maxRuntime) {
 		return r.reapIdle(ctx, c, i, pl, time.Now().UTC())
 	}
 

@@ -98,7 +98,7 @@ func (o *Orchestrator) spawnFleet(ctx context.Context, sc *spawnContext) (*spawn
 
 	out, err := o.Runtime.EC2.CreateFleet(ctx, in)
 	if err != nil {
-		return nil, false, fmt.Errorf("create fleet: %w", err)
+		return nil, isCapacityError(err), fmt.Errorf("create fleet: %w", err)
 	}
 
 	if len(out.Instances) > 0 && len(out.Instances[0].InstanceIds) > 0 {

@@ -210,6 +210,20 @@ elif [ "$INSTALLED" != "$RUNNER_VERSION" ]; then
     echo "$RUNNER_VERSION" > "$RUNNER_HOME/.runner_version"
 fi
 
+{{if .UserDataPre}}
+# ---------------------------------------------------------------- pre-script
+# The operator's script runs in a bash of its own, so an "exit" or a
+# syntax error in it is a failure of this stage and is reported.
+STAGE="pre-script"
+PRE_SCRIPT=$(mktemp)
+cat > "$PRE_SCRIPT" <<'PACER_PRE_SCRIPT_END'
+{{.UserDataPre}}
+PACER_PRE_SCRIPT_END
+echo "running the pool's script before the runner"
+RUNNER_HOME="$RUNNER_HOME" bash -e "$PRE_SCRIPT" < /dev/null
+rm -f "$PRE_SCRIPT"
+{{end}}
+
 # ---------------------------------------------------------------- register
 # This is the only request the runner CANNOT survive losing - the JIT
 # config is single-use and we have no graceful fallback if it doesn't
@@ -301,6 +315,7 @@ type userDataVars struct {
 	RunnerVersion     string
 	RunnerUser        string
 	BootstrapAPIToken string
+	UserDataPre       string
 	UserDataExtra     string
 }
 
@@ -313,7 +328,25 @@ func shellEscape(s string) string {
 
 var userDataTmpl = template.Must(template.New("userdata").
 	Funcs(template.FuncMap{"sh": shellEscape}).
-	Parse(userDataScript))
+	Parse(stripComments(userDataScript)))
+
+// maxUserDataBytes is the EC2 limit on user-data before base64.
+const maxUserDataBytes = 16 * 1024
+
+// stripComments drops whole-line comments except the shebang, which
+// leaves more of the EC2 limit to the pool's own scripts.
+func stripComments(script string) string {
+	var b strings.Builder
+	for line := range strings.Lines(script) {
+		if b.Len() > 0 && strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+
+		b.WriteString(line)
+	}
+
+	return b.String()
+}
 
 // renderUserData fills the static user-data template baked into the
 // launch template at materialize time.
@@ -335,9 +368,14 @@ func renderUserData(p *pool.Pool, serverURL, runnerVersion, bootstrapAPIToken st
 		RunnerVersion:     runnerVersion,
 		RunnerUser:        p.RunnerUser,
 		BootstrapAPIToken: bootstrapAPIToken,
+		UserDataPre:       p.UserDataPre,
 		UserDataExtra:     p.UserDataExtra,
 	}); err != nil {
 		return "", fmt.Errorf("render user-data: %w", err)
+	}
+
+	if buf.Len() > maxUserDataBytes {
+		return "", fmt.Errorf("user-data is %d bytes and EC2 allows %d, shorten the pool's scripts", buf.Len(), maxUserDataBytes)
 	}
 
 	return buf.String(), nil

@@ -3,7 +3,7 @@
 // Deferred Source License (DSL)
 // Pacer, Copyright (c) 2026 YouSysAdmin
 
-// The runner half: labels, tags, version pin, OS user, user-data tail.
+// The runner half: labels, tags, version pin, OS user, user-data scripts.
 import { POSIX_USER_PATTERN } from '@/lib/validators'
 import { POOL_RUNNER_USER_MAX, RUNNER_VERSION_MAX } from './poolForm'
 import { usePoolDraft } from './draft'
@@ -67,6 +67,20 @@ const { form, hintFor, clearError } = usePoolDraft()
       </template>
     </FormField>
   </div>
+
+  <FormField label="Script before the runner" :error="hintFor('user_data_pre')">
+    <textarea
+      v-model="form.user_data_pre"
+      class="form-textarea code-font"
+      rows="5"
+      @input="clearError('user_data_pre')"
+    ></textarea>
+    <template #hint>
+      Runs as root on every new host before it takes a job, and stops at the first failed command.
+      The job then gets a new host, up to 3 tries. Every job in this pool can read this script, so
+      keep secrets out of it. To set a variable for jobs, add it to <code>$RUNNER_HOME/.env</code>.
+    </template>
+  </FormField>
 
   <FormField
     label="Extra user-data"

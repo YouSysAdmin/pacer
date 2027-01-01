@@ -31,6 +31,7 @@ import (
 // spotErr and odErr are the error codes per market, empty launches.
 type fakeEC2 struct {
 	spotErr, odErr string
+	refused        string // error code of the whole request
 	launches       []url.Values
 }
 
@@ -66,6 +67,13 @@ func (f *fakeEC2) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	code := f.odErr
 	if marketOf(v) == "spot" {
 		code = f.spotErr
+	}
+
+	if f.refused != "" {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = fmt.Fprintf(w, "<Response><Errors><Error><Code>%s</Code><Message>no</Message></Error></Errors></Response>", f.refused)
+
+		return
 	}
 
 	switch {
@@ -184,5 +192,31 @@ func TestSpotFallback_UsesItsOwnClientToken(t *testing.T) {
 	a, b := fake.launches[0].Get("ClientToken"), fake.launches[1].Get("ClientToken")
 	if a == "" || a == b {
 		t.Fatalf("tokens: %q %q", a, b)
+	}
+}
+
+func TestSpawn_RefusedRequest(t *testing.T) {
+	for code, retry := range map[string]bool{
+		"RequestLimitExceeded":  true,
+		"VcpuLimitExceeded":     true,
+		"UnauthorizedOperation": false,
+	} {
+		for _, method := range []string{SpawnMethodFleet, SpawnMethodRunInstances} {
+			fake := &fakeEC2{refused: code}
+			_, err, exhausted := spawnOnce(t, fake, method, false, 0)
+			if err == nil || exhausted != retry {
+				t.Errorf("%s/%s: err=%v exhausted=%v", code, method, err, exhausted)
+			}
+		}
+	}
+}
+
+func TestSpotFallback_ThrottlingIsNotAShortage(t *testing.T) {
+	for _, method := range []string{SpawnMethodFleet, SpawnMethodRunInstances} {
+		fake := &fakeEC2{spotErr: throttledCode}
+		_, err, exhausted := spawnOnce(t, fake, method, true, 5)
+		if err == nil || !exhausted || slices.Contains(fake.markets(), "on-demand") {
+			t.Errorf("%s: err=%v exhausted=%v markets=%v", method, err, exhausted, fake.markets())
+		}
 	}
 }

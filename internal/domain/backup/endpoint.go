@@ -111,6 +111,7 @@ type pool struct {
 	Tags                 map[string]string `json:"tags,omitempty"                 validate:"omitempty,max=50,dive,keys,required,min=1,max=128,gha_safe,endkeys,max=256"`
 	RunnerVersion        string            `json:"runner_version,omitempty"       validate:"omitempty,max=32"`
 	RunnerUser           string            `json:"runner_user,omitempty"          validate:"omitempty,max=32,posix_user"                                   normalize:"trim"`
+	UserDataPre          string            `json:"user_data_pre,omitempty"        validate:"omitempty,max=32768"`
 	UserDataExtra        string            `json:"user_data_extra,omitempty"      validate:"omitempty,max=32768"`
 	Disabled             bool              `json:"disabled,omitzero"`
 }
@@ -550,6 +551,7 @@ func poolFromModel(p *poolmodel.Pool) pool {
 		Tags:                 p.Tags,
 		RunnerVersion:        p.RunnerVersion,
 		RunnerUser:           p.RunnerUser,
+		UserDataPre:          p.UserDataPre,
 		UserDataExtra:        p.UserDataExtra,
 		Disabled:             p.Disabled,
 	}
@@ -625,6 +627,7 @@ func poolModelFor(existing *poolmodel.Pool, projectID string, ip *pool) *poolmod
 		existing.Tags = ip.Tags
 		existing.RunnerVersion = ip.RunnerVersion
 		existing.RunnerUser = ip.RunnerUser
+		existing.UserDataPre = ip.UserDataPre
 		existing.UserDataExtra = ip.UserDataExtra
 		existing.Disabled = ip.Disabled
 
@@ -653,6 +656,7 @@ func poolModelFor(existing *poolmodel.Pool, projectID string, ip *pool) *poolmod
 		Tags:                 ip.Tags,
 		RunnerVersion:        ip.RunnerVersion,
 		RunnerUser:           ip.RunnerUser,
+		UserDataPre:          ip.UserDataPre,
 		UserDataExtra:        ip.UserDataExtra,
 		Disabled:             ip.Disabled,
 	}

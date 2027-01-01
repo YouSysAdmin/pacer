@@ -47,6 +47,10 @@ const (
 	ManagedByTagValue = "pacer"
 )
 
+// ProtectTagKey set to "true" on an instance keeps the reaper away from
+// it for a while, so an operator can look at the host.
+const ProtectTagKey = "gha:protect"
+
 // CreateOrUpdate is the single entry point.
 // Validates the pool's AWS references, then materializes the launch template.
 // On the Create path: stamps p.LaunchTemplateID + Version.
